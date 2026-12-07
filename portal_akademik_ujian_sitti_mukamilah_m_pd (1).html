@@ -1,0 +1,3204 @@
+<!DOCTYPE html>
+<html lang="id" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Akademik & Ujian | Sitti Mukamilah, M.Pd. - UIM</title>
+  
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <!-- Firebase SDK (Real-Time Cross-Device Sync) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    window.__fbReady = false;
+    window.__fbDb = null;
+    window.__fbUser = null;
+    window.__appId = typeof __app_id !== 'undefined' ? __app_id : 'uim-sitti-mukamilah-portal';
+
+    async function initCloudSync() {
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        onAuthStateChanged(auth, (user) => {
+          window.__fbUser = user;
+          window.__fbDb = db;
+          window.__fbReady = !!user;
+          if (user && typeof window.onCloudSyncReady === 'function') {
+            window.onCloudSyncReady(db, window.__appId, user);
+          }
+        });
+
+        window.__fbAddSubmission = async (record) => {
+          if (!window.__fbDb || !window.__fbUser) return false;
+          const colRef = collection(window.__fbDb, 'artifacts', window.__appId, 'public', 'data', 'uas_submissions');
+          await addDoc(colRef, record);
+          return true;
+        };
+
+        window.__fbSaveCustomQuestion = async (qObj) => {
+          if (!window.__fbDb || !window.__fbUser) return false;
+          const colRef = collection(window.__fbDb, 'artifacts', window.__appId, 'public', 'data', 'uas_custom_questions');
+          await addDoc(colRef, qObj);
+          return true;
+        };
+
+        window.__fbDeleteSubmission = async (docId) => {
+          if (!window.__fbDb || !window.__fbUser || !docId) return false;
+          const docRef = doc(window.__fbDb, 'artifacts', window.__appId, 'public', 'data', 'uas_submissions', docId);
+          await deleteDoc(docRef);
+          return true;
+        };
+
+        window.__fbListenAll = (onSubmissionsUpdate, onQuestionsUpdate) => {
+          if (!window.__fbDb || !window.__fbUser) return;
+          const subRef = collection(window.__fbDb, 'artifacts', window.__appId, 'public', 'data', 'uas_submissions');
+          onSnapshot(subRef, (snap) => {
+            const list = [];
+            snap.forEach((d) => list.push({ _docId: d.id, ...d.data() }));
+            onSubmissionsUpdate(list);
+          }, (err) => console.error('Sync submissions error:', err));
+
+          const qRef = collection(window.__fbDb, 'artifacts', window.__appId, 'public', 'data', 'uas_custom_questions');
+          onSnapshot(qRef, (snap) => {
+            const qList = [];
+            snap.forEach((d) => qList.push({ _docId: d.id, ...d.data() }));
+            onQuestionsUpdate(qList);
+          }, (err) => console.error('Sync questions error:', err));
+        };
+      } catch (e) {
+        console.warn('Cloud sync offline mode:', e);
+      }
+    }
+
+    initCloudSync();
+  </script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+          colors: {
+            emerald: {
+              850: '#043f30',
+              950: '#022c22',
+            },
+            gold: {
+              400: '#fbbf24',
+              500: '#f59e0b',
+              600: '#d97706',
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased selection:bg-emerald-800 selection:text-amber-300">
+
+  <!-- Toast Notification Container -->
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-[300] flex flex-col gap-3 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- ==========================================
+       1. NAVBAR RESPONSIF & MENU KHUSUS BERDAMPINGAN
+  =========================================== -->
+  <header class="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-sm transition-all">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between items-center h-20">
+        <!-- Brand / Logo -->
+        <a href="#beranda" onclick="activatePortalSection('beranda')" class="flex items-center gap-3 group shrink-0">
+          <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-900 to-emerald-700 text-amber-400 flex items-center justify-center font-display font-extrabold text-xl shadow-md shadow-emerald-900/20 group-hover:scale-105 transition-transform">
+            SM
+          </div>
+          <div>
+            <span class="font-display font-bold text-slate-900 text-base sm:text-lg block leading-tight group-hover:text-emerald-800 transition-colors">
+              Sitti Mukamilah, M.Pd.
+            </span>
+            <span class="text-xs font-semibold text-emerald-700 tracking-wide block">
+              Universitas Islam Madura (UIM)
+            </span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation (Berdampingan dengan Index / Beranda) -->
+        <nav class="hidden lg:flex items-center gap-1.5" id="desktopNav">
+          <a href="#beranda" data-nav="beranda" onclick="activatePortalSection('beranda')" class="nav-link px-3.5 py-2 rounded-xl text-sm font-semibold text-emerald-900 bg-emerald-50 transition-all">
+            <i class="fa-solid fa-house mr-1.5 text-emerald-700"></i>Beranda
+          </a>
+          <a href="#uas-khusus" data-nav="uas-khusus" onclick="activatePortalSection('uas-khusus')" class="nav-link px-3.5 py-2 rounded-xl text-sm font-bold text-amber-900 bg-amber-50/90 border border-amber-300/80 hover:bg-amber-100 transition-all flex items-center gap-1.5 shadow-xs">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+            <span>Menu Khusus UAS (A–D)</span>
+          </a>
+          <a href="#toefl" data-nav="toefl" onclick="activatePortalSection('toefl')" class="nav-link px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-emerald-800 hover:bg-slate-100/80 transition-all">
+            Tes TOEFL
+          </a>
+          <a href="#profil" data-nav="profil" onclick="activatePortalSection('profil')" class="nav-link px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:text-emerald-800 hover:bg-slate-100/80 transition-all">
+            Profil & LP2M
+          </a>
+          <button onclick="openAdminGate()" data-nav="admin" class="nav-link ml-1.5 px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-900 text-white hover:bg-emerald-900 shadow-sm hover:shadow transition-all flex items-center gap-2">
+            <i class="fa-solid fa-shield-halved text-amber-400"></i>
+            <span>Admin Rekap Nilai</span>
+          </button>
+        </nav>
+
+        <!-- Mobile Menu Button -->
+        <div class="flex items-center gap-2 lg:hidden">
+          <a href="#uas-khusus" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs shadow-xs flex items-center gap-1">
+            <i class="fa-solid fa-file-pen"></i> UAS A-D
+          </a>
+          <button id="mobileMenuBtn" aria-label="Buka Menu" class="p-2.5 rounded-xl text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            <i class="fa-solid fa-bars text-xl" id="mobileMenuIcon"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Drawer Menu -->
+    <div id="mobileDrawer" class="hidden lg:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-6 shadow-xl">
+      <div class="flex flex-col space-y-1.5">
+        <a href="#beranda" class="mobile-nav-link px-4 py-3 rounded-xl text-sm font-semibold text-emerald-900 bg-emerald-50">
+          <i class="fa-solid fa-house w-6 text-emerald-700"></i> Beranda (Index)
+        </a>
+        <a href="#uas-khusus" class="mobile-nav-link px-4 py-3 rounded-xl text-sm font-bold text-amber-950 bg-amber-50 border border-amber-200">
+          <i class="fa-solid fa-layer-group w-6 text-amber-600"></i> Menu Khusus UAS (Kelas A, B, C, D)
+        </a>
+        <a href="#toefl" class="mobile-nav-link px-4 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <i class="fa-solid fa-award w-6 text-emerald-700"></i> Pusat Tes TOEFL
+        </a>
+        <a href="#profil" class="mobile-nav-link px-4 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <i class="fa-solid fa-building-columns w-6 text-emerald-700"></i> Profil & LP2M UIM
+        </a>
+        <button onclick="closeMobileDrawer(); openAdminGate();" class="mt-2 px-4 py-3 rounded-xl text-sm font-bold bg-slate-900 text-amber-400 text-left flex items-center">
+          <i class="fa-solid fa-user-shield w-6"></i> Panel Admin & Rekap Nilai (PIN)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==========================================
+       2. HERO SECTION MODERN & PROFIL INTERAKTIF
+  =========================================== -->
+  <section id="beranda" class="relative overflow-hidden bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-800 text-white pt-10 pb-24 lg:pt-14 lg:pb-28">
+          <!-- CTA Buttons -->
+          <div class="flex flex-wrap gap-3.5 pt-2">
+            <a href="#uas-khusus" class="px-6 py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 font-extrabold text-sm shadow-lg shadow-amber-500/25 transition-all flex items-center gap-2.5">
+              <i class="fa-solid fa-pen-to-square"></i>
+              <span>Masuk UAS Kelas A, B, C, D</span>
+            </a>
+            <a href="#toefl" class="px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white border border-white/25 font-semibold text-sm backdrop-blur-sm transition-all flex items-center gap-2.5">
+              <i class="fa-solid fa-headphones-simple text-amber-400"></i>
+              <span>Simulasi Tes TOEFL</span>
+            </a>
+            <button onclick="openAdminGate()" class="px-5 py-3.5 rounded-xl bg-slate-950/60 hover:bg-slate-950 text-amber-300 border border-amber-400/30 font-semibold text-sm transition-all flex items-center gap-2">
+              <i class="fa-solid fa-table-list"></i>
+              <span>Rekap Nilai Admin</span>
+            </button>
+          </div>
+
+          <!-- Quick Stats -->
+          <div class="grid grid-cols-3 gap-4 pt-6 border-t border-emerald-700/60 max-w-lg">
+            <div>
+              <p class="font-display text-2xl sm:text-3xl font-extrabold text-amber-400">A–D</p>
+              <p class="text-xs text-emerald-200 mt-0.5">Paket Soal Per Kelas</p>
+            </div>
+            <div>
+              <p class="font-display text-2xl sm:text-3xl font-extrabold text-white">100%</p>
+              <p class="text-xs text-emerald-200 mt-0.5">Soal & Opsi Acak Penuh</p>
+            </div>
+            <div>
+              <p class="font-display text-2xl sm:text-3xl font-extrabold text-amber-400">Cloud</p>
+              <p class="text-xs text-emerald-200 mt-0.5">Sync Lintas HP Admin</p>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================
+       3. MENU KHUSUS UAS (SEMESTER GANJIL & GENAP • KELAS A, B, C, D)
+  =========================================== -->
+  <section id="uas-khusus" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-10">
+    <div class="bg-white rounded-3xl border border-slate-200 shadow-xl shadow-slate-900/5 overflow-hidden">
+      
+      <!-- Header Banner Khusus UAS -->
+      <div class="bg-gradient-to-r from-emerald-950 via-emerald-900 to-slate-900 text-white p-6 sm:p-8 lg:p-10">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="space-y-2 max-w-2xl">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-300 text-xs font-extrabold tracking-wide">
+              <i class="fa-solid fa-lock"></i> MENU KHUSUS UJIAN AKHIR SEMESTER (UAS) • SISTEM ACAK PENUH
+            </div>
+            <h2 class="font-display text-2xl sm:text-3xl font-extrabold">
+              Ujian Akhir Semester (UAS) Per Kelas (A, B, C, D)
+            </h2>
+            <p class="text-emerald-100/85 text-sm sm:text-base leading-relaxed">
+              Pilih <strong>Semester (Ganjil / Genap)</strong>, <strong>Program Studi</strong>, dan <strong>Kelas (A, B, C, atau D)</strong>. Setiap kelas memiliki bank soal khusus yang diacak penuh (soal & opsi jawaban) setiap kali masuk, dengan nilai & pembahasan terkunci khusus Admin.
+            </p>
+          </div>
+
+          <!-- Semester Switcher Pills -->
+          <div class="flex flex-col items-start lg:items-end gap-2.5 shrink-0">
+            <span class="text-xs font-bold uppercase tracking-wider text-amber-300">Pilih Periode Semester:</span>
+            <div class="inline-flex p-1.5 rounded-2xl bg-slate-950/70 border border-emerald-700/70">
+              <button type="button" onclick="selectUasSemester('ganjil')" id="sem-btn-ganjil" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 text-slate-950 shadow transition-all flex items-center gap-2">
+                <i class="fa-solid fa-calendar-days"></i> Semester Ganjil
+              </button>
+              <button type="button" onclick="selectUasSemester('genap')" id="sem-btn-genap" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-emerald-100 hover:text-white transition-all flex items-center gap-2">
+                <i class="fa-solid fa-calendar-check"></i> Semester Genap
+              </button>
+            </div>
+            <div id="cloudStatusBadge" class="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-medium">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>Sinkronisasi Rekap Admin Lintas Perangkat Aktif</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter Prodi & Info Keamanan -->
+      <div class="p-6 sm:p-8 bg-slate-50/70 border-b border-slate-200">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          <div class="lg:col-span-5">
+            <label for="uasProdiSelect" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <i class="fa-solid fa-graduation-cap text-emerald-700 mr-1"></i> Pilih Program Studi (Fakultas Teknik / UIM)
+            </label>
+            <select id="uasProdiSelect" onchange="renderUasClassCards()" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-600 shadow-xs">
+              <option value="Teknik Informatika">Teknik Informatika (TI)</option>
+              <option value="Teknik Industri">Teknik Industri</option>
+              <option value="Teknik Sipil">Teknik Sipil</option>
+              <option value="Sistem Informasi">Sistem Informasi</option>
+              <option value="Pendidikan Bahasa Inggris">Pendidikan Bahasa Inggris</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-7 bg-white border border-amber-200/90 rounded-2xl p-4 flex items-start gap-3.5 shadow-xs">
+            <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 text-lg">
+              <i class="fa-solid fa-shuffle"></i>
+            </div>
+            <div class="text-xs text-slate-600 space-y-1">
+              <p class="font-bold text-slate-900 text-sm">Aturan Ujian & Keamanan Nilai (Sitti Mukamilah, M.Pd.)</p>
+              <p>1. <strong>Acak Penuh:</strong> Urutan soal dan posisi pilihan jawaban (A/B/C/D) otomatis diacak setiap sesi baru.</p>
+              <p>2. <strong>Nilai Tersembunyi:</strong> Nilai & pembahasan tidak ditampilkan kepada mahasiswa; hasil langsung terkirim ke <strong>Rekap Nilai Admin</strong>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Kartu Kelas Khusus (Kelas A, Kelas B, Kelas C, Kelas D) -->
+      <div class="p-6 sm:p-8">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-6">
+          <div>
+            <h3 id="uasActiveHeading" class="font-display font-bold text-lg sm:text-xl text-slate-900">
+              Paket Soal UAS — Semester Ganjil
+            </h3>
+            <p class="text-xs text-slate-500">Pilih kartu kelas sesuai kelas perkuliahan Anda di KRS untuk memulai ujian.</p>
+          </div>
+          <span id="uasTotalBankBadge" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
+            4 Kelas Aktif • Bank Soal Terpisah
+          </span>
+        </div>
+
+        <div id="uasClassGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <!-- Di-render dinamis oleh JS -->
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==========================================
+       4. PUSAT TES TOEFL INTERAKTIF (SIMULASI CBT)
+  =========================================== -->
+  <section id="toefl" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+            </div>
+            <button onclick="openVerificationModal('toefl', 'listening', 'TOEFL Section 1: Listening Comprehension')" class="mt-5 w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2">
+              <span>Mulai Listening</span>
+              <i class="fa-solid fa-arrow-right"></i>
+            </button>
+          </div>
+
+          <!-- Section 2: Structure -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 hover:border-emerald-500 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-xs font-bold">SECTION 2</span>
+                <i class="fa-solid fa-spell-check text-emerald-600 text-lg"></i>
+              </div>
+              <h3 class="font-display font-bold text-lg text-slate-900">Structure & Written</h3>
+              <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                Sentence completion dan error identification sesuai standar tata bahasa akademik TOEFL.
+              </p>
+              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span><i class="fa-regular fa-file-lines mr-1 text-emerald-600"></i> Simulasi Soal</span>
+                <span><i class="fa-regular fa-clock mr-1 text-emerald-600"></i> 10 Menit</span>
+              </div>
+            </div>
+            <button onclick="openVerificationModal('toefl', 'structure', 'TOEFL Section 2: Structure & Written Expression')" class="mt-5 w-full py-2.5 px-4 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2">
+              <span>Mulai Structure</span>
+              <i class="fa-solid fa-arrow-right"></i>
+            </button>
+          </div>
+
+          <!-- Section 3: Reading -->
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 hover:border-purple-500 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="px-2.5 py-1 rounded-md bg-purple-50 text-purple-700 text-xs font-bold">SECTION 3</span>
+                <i class="fa-solid fa-book-open-reader text-purple-600 text-lg"></i>
+              </div>
+              <h3 class="font-display font-bold text-lg text-slate-900">Reading Comprehension</h3>
+              <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                Pemahaman teks ilmiah, main idea, inference, dan kosakata akademik dalam konteks.
+              </p>
+              <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-600">
+                <span><i class="fa-regular fa-file-lines mr-1 text-purple-600"></i> Simulasi Soal</span>
+                <span><i class="fa-regular fa-clock mr-1 text-purple-600"></i> 15 Menit</span>
+              </div>
+            </div>
+            <button onclick="openVerificationModal('toefl', 'reading', 'TOEFL Section 3: Reading Comprehension')" class="mt-5 w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-purple-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2">
+              <span>Mulai Reading</span>
+              <i class="fa-solid fa-arrow-right"></i>
+            </button>
+          </div>
+
+          <!-- Full Prediction Test -->
+          <div class="bg-gradient-to-b from-amber-50 to-white rounded-2xl p-5 border-2 border-amber-400 shadow-md hover:shadow-lg transition-all flex flex-col justify-between relative">
+            <div class="absolute -top-3 right-4 bg-amber-500 text-slate-950 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full shadow">
+              REKOMENDASI
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <span class="px-2.5 py-1 rounded-md bg-amber-200/70 text-amber-900 text-xs font-bold">FULL PREDICTION</span>
+                <i class="fa-solid fa-trophy text-amber-600 text-lg"></i>
+              </div>
+              <h3 class="font-display font-bold text-lg text-slate-900">Full TOEFL ITP Test</h3>
+              <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                Paket komprehensif gabungan Listening, Structure, & Reading beserta E-Sertifikat Skor Prediksi.
+              </p>
+              <div class="mt-4 pt-3 border-t border-amber-200/70 flex items-center justify-between text-xs font-bold text-amber-900">
+                <span><i class="fa-solid fa-layer-group mr-1"></i> 3 Sections</span>
+                <span><i class="fa-regular fa-clock mr-1"></i> 25 Menit</span>
+              </div>
+            </div>
+            <button onclick="openVerificationModal('toefl', 'full', 'Full TOEFL Prediction Test (ITP Simulation)')" class="mt-5 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-slate-950 font-extrabold text-xs shadow transition-all flex items-center justify-center gap-2">
+              <span>Mulai Full Test</span>
+              <i class="fa-solid fa-bolt"></i>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================
+       5. PROFIL AKADEMIK & LP2M UIM (TABS INTERAKTIF)
+  =========================================== -->
+  <section id="profil" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="p-6 sm:p-8 lg:p-10 border-b border-slate-200 bg-gradient-to-r from-emerald-950 to-emerald-900 text-white">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div>
+            <span class="px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold tracking-wider uppercase">
+              REKAM JEJAK & TRIDHARMA PERGURUAN TINGGI
+            </span>
+            <h2 class="font-display text-2xl sm:text-3xl font-extrabold mt-2">
+              Profil Akademik & Peran di LP2M UIM
+            </h2>
+            <p class="text-emerald-100/80 text-sm sm:text-base mt-1">
+              Sinergi pengajaran Bahasa Inggris di Fakultas Teknik serta pengelolaan riset dan publikasi ilmiah Universitas Islam Madura.
+            </p>
+          </div>
+
+          <!-- Tab Navigation Buttons -->
+          <div class="flex flex-wrap gap-2 bg-emerald-950/60 p-1.5 rounded-2xl border border-emerald-700/60">
+            <button onclick="switchProfileTab('pengajaran')" id="tab-btn-pengajaran" class="profile-tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-amber-400 text-slate-950 shadow transition-all">
+              <i class="fa-solid fa-chalkboard-user mr-1.5"></i> Fakultas Teknik
+            </button>
+            <button onclick="switchProfileTab('lp2m')" id="tab-btn-lp2m" class="profile-tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-emerald-100 hover:text-white transition-all">
+              <i class="fa-solid fa-microscope mr-1.5"></i> Riset & LP2M
+            </button>
+            <button onclick="switchProfileTab('jadwal')" id="tab-btn-jadwal" class="profile-tab-btn px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-emerald-100 hover:text-white transition-all">
+              <i class="fa-regular fa-calendar-check mr-1.5"></i> Jadwal Bimbingan
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Contents -->
+      <div class="p-6 sm:p-8 lg:p-10">
+        
+        <!-- TAB 1: Pengajaran Fakultas Teknik -->
+        <div id="tab-content-pengajaran" class="profile-tab-content grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div class="lg:col-span-7 space-y-4">
+            <h3 class="font-display font-bold text-xl text-slate-900">
+              Pengajaran Bahasa Inggris Teknik (ESP)
+            </h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Sebagai dosen pengampu Bahasa Inggris di lingkungan <strong class="text-slate-800">Fakultas Teknik Universitas Islam Madura</strong>, kurikulum dirancang secara kontekstual agar mahasiswa mampu membaca dokumentasi teknis, menyusun abstrak tugas akhir berbahasa Inggris, serta siap menghadapi tes sertifikasi TOEFL sebagai syarat kelulusan.
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <p class="font-bold text-sm text-emerald-900"><i class="fa-solid fa-code text-emerald-600 mr-1.5"></i> Teknik Informatika & SI</p>
+                <p class="text-xs text-slate-600 mt-1">English for Computing, Technical Documentation & UI/UX Terminology.</p>
+              </div>
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <p class="font-bold text-sm text-emerald-900"><i class="fa-solid fa-gears text-emerald-600 mr-1.5"></i> Teknik Industri & Sipil</p>
+                <p class="text-xs text-slate-600 mt-1">Engineering Report Writing, International Journal Reading & Presentation.</p>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-5 bg-emerald-50/70 border border-emerald-200 rounded-2xl p-6 space-y-3">
+            <h4 class="font-display font-bold text-base text-emerald-950 flex items-center gap-2">
+              <i class="fa-solid fa-award text-amber-600"></i> Fokus Kompetensi Mahasiswa
+            </h4>
+            <ul class="space-y-2.5 text-xs sm:text-sm text-slate-700">
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-check text-emerald-700 mt-0.5"></i>
+                <span>Penguasaan kosakata keteknikan (Technical Vocabulary) berstandar internasional.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-check text-emerald-700 mt-0.5"></i>
+                <span>Penulisan Abstrak Skripsi & Artikel Ilmiah bebas kesalahan gramatikal.</span>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-check text-emerald-700 mt-0.5"></i>
+                <span>Strategi pencapaian skor minimal TOEFL ITP syarat yudisium UIM.</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- TAB 2: Riset & LP2M UIM -->
+        <div id="tab-content-lp2m" class="profile-tab-content hidden grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div class="lg:col-span-7 space-y-4">
+            <h3 class="font-display font-bold text-xl text-slate-900">
+              Lembaga Penelitian dan Pengabdian kepada Masyarakat (LP2M) UIM
+            </h3>
+            <p class="text-sm text-slate-600 leading-relaxed">
+              Dalam tugas tambahan sebagai pengelola di <strong class="text-slate-800">LP2M Universitas Islam Madura</strong>, Sitti Mukamilah, M.Pd. aktif mendorong peningkatan kualitas riset dosen, hilirisasi pengabdian masyarakat berbasis pesantren dan kearifan lokal Madura, serta pendampingan akreditasi jurnal ilmiah (SINTA).
+            </p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
+              <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+                <p class="font-bold text-sm text-amber-950"><i class="fa-solid fa-flask text-amber-600 mr-1.5"></i> Penelitian & Hibah</p>
+                <p class="text-xs text-slate-700 mt-1">Koordinasi hibah internal UIM serta pendampingan proposal BIMA Kemdiktisaintek.</p>
+              </div>
+              <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80">
+                <p class="font-bold text-sm text-amber-950"><i class="fa-solid fa-newspaper text-amber-600 mr-1.5"></i> Publikasi & Jurnal</p>
+                <p class="text-xs text-slate-700 mt-1">Tata kelola OJS, klinik manuskrip berbahasa Inggris, & akselerasi SINTA.</p>
+              </div>
+            </div>
+          </div>
+          <div class="lg:col-span-5 bg-slate-900 text-white rounded-2xl p-6 space-y-3">
+            <span class="text-[11px] font-bold text-amber-400 uppercase tracking-wider">Bidang Kajian Riset</span>
+            <h4 class="font-display font-bold text-base">Fokus Penelitian Utama</h4>
+            <div class="flex flex-wrap gap-2 pt-1">
+              <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">English Language Teaching (ELT)</span>
+              <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">English for Specific Purposes</span>
+              <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">Applied Linguistics</span>
+              <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">Educational Technology</span>
+              <span class="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs text-slate-200">Academic Writing</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Jadwal Konsultasi & Bimbingan -->
+        <div id="tab-content-jadwal" class="profile-tab-content hidden">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+            <div>
+              <h3 class="font-display font-bold text-xl text-slate-900">Jadwal Konsultasi Akademik & Bimbingan</h3>
+              <p class="text-xs sm:text-sm text-slate-500">Mahasiswa dapat melakukan konsultasi perkuliahan, abstrak skripsi, maupun klinik TOEFL sesuai jadwal berikut.</p>
+            </div>
+            <a href="#kontak" class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:text-emerald-600">
+              <span>Buat Janji Temu</span> <i class="fa-solid fa-arrow-right"></i>
+            </a>
+          </div>
+          <div class="overflow-x-auto rounded-2xl border border-slate-200">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 text-xs uppercase">
+                  <th class="py-3.5 px-4 font-bold">Hari</th>
+                  <th class="py-3.5 px-4 font-bold">Waktu (WIB)</th>
+                  <th class="py-3.5 px-4 font-bold">Agenda / Layanan</th>
+                  <th class="py-3.5 px-4 font-bold">Lokasi</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200 text-xs sm:text-sm">
+                <tr class="hover:bg-slate-50">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900">Senin & Selasa</td>
+                  <td class="py-3.5 px-4 text-slate-600">09.00 – 12.00</td>
+                  <td class="py-3.5 px-4"><span class="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 font-semibold text-xs">Perkuliahan & Konsultasi Fakultas Teknik</span></td>
+                  <td class="py-3.5 px-4 text-slate-600">Ruang Dosen Fak. Teknik UIM</td>
+                </tr>
+                <tr class="hover:bg-slate-50">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900">Rabu & Kamis</td>
+                  <td class="py-3.5 px-4 text-slate-600">10.00 – 14.00</td>
+                  <td class="py-3.5 px-4"><span class="px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 font-semibold text-xs">Layanan Riset, Publikasi & Pengabdian</span></td>
+                  <td class="py-3.5 px-4 text-slate-600">Kantor LP2M UIM</td>
+                </tr>
+                <tr class="hover:bg-slate-50">
+                  <td class="py-3.5 px-4 font-semibold text-slate-900">Sabtu</td>
+                  <td class="py-3.5 px-4 text-slate-600">09.00 – 11.30</td>
+                  <td class="py-3.5 px-4"><span class="px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 font-semibold text-xs">Klinik TOEFL & Proofreading Abstrak Skripsi</span></td>
+                  <td class="py-3.5 px-4 text-slate-600">Hybrid / Perjanjian Online</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ==========================================
+       6. KONTAK & FORM PESAN / KONSULTASI MAHASISWA
+  =========================================== -->
+  <section id="kontak" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 pb-20">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      
+      <!-- Info Kontak -->
+      <div class="lg:col-span-5 bg-gradient-to-br from-emerald-950 via-emerald-900 to-emerald-850 text-white rounded-3xl p-6 sm:p-8 flex flex-col justify-between shadow-lg">
+        <div class="space-y-5">
+          <span class="px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold">
+            HUBUNGI DOSEN
+          </span>
+          <h2 class="font-display text-2xl sm:text-3xl font-extrabold">
+            Layanan Konsultasi & Komunikasi Akademik
+          </h2>
+          <p class="text-emerald-100/85 text-sm leading-relaxed">
+            Silakan kirimkan pesan terkait kendala token ujian CBT, jadwal konsultasi abstrak skripsi berbahasa Inggris, maupun koordinasi kegiatan penelitian & pengabdian LP2M UIM.
+          </p>
+
+          <div class="space-y-4 pt-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-xl bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-location-dot"></i>
+              </div>
+              <div>
+                <p class="text-xs text-emerald-300 font-semibold">Alamat Kampus</p>
+                <p class="text-sm text-white font-medium">Universitas Islam Madura (UIM)<br/>Jl. PP. Miftahul Ulum Bettet, Pamekasan, Madura</p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-xl bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-building"></i>
+              </div>
+              <div>
+                <p class="text-xs text-emerald-300 font-semibold">Unit Kerja</p>
+                <p class="text-sm text-white font-medium">Fakultas Teknik & Kantor LP2M UIM</p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-xl bg-white/10 text-amber-400 flex items-center justify-center shrink-0">
+                <i class="fa-solid fa-envelope"></i>
+              </div>
+              <div>
+                <p class="text-xs text-emerald-300 font-semibold">Korespondensi Akademik</p>
+                <p class="text-sm text-white font-medium">sitti.mukamilah@uim.ac.id</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-8 pt-5 border-t border-emerald-700/60 text-xs text-emerald-200 flex items-center justify-between">
+          <span>Sitti Mukamilah, M.Pd.</span>
+          <span class="text-amber-400 font-semibold">UIM Pamekasan</span>
+        </div>
+      </div>
+
+      <!-- Form Konsultasi Interaktif -->
+      <div class="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm">
+        <h3 class="font-display text-xl sm:text-2xl font-extrabold text-slate-900">
+          Kirim Pesan / Permohonan Konsultasi
+        </h3>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1 mb-6">
+          Isi formulir di bawah ini dengan lengkap untuk mendapatkan tanggapan akademik.
+        </p>
+
+        <form id="contactForm" onsubmit="submitContactForm(event)" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="cNama" class="block text-xs font-bold text-slate-700 mb-1.5">Nama Lengkap *</label>
+              <input type="text" id="cNama" required placeholder="Masukkan nama lengkap" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+            </div>
+            <div>
+              <label for="cNim" class="block text-xs font-bold text-slate-700 mb-1.5">NIM / Instansi *</label>
+              <input type="text" id="cNim" required placeholder="Contoh: 20240201001 / Dosen" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="cProdi" class="block text-xs font-bold text-slate-700 mb-1.5">Program Studi / Unit</label>
+              <select id="cProdi" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600">
+                <option value="Teknik Informatika">Teknik Informatika</option>
+                <option value="Teknik Industri">Teknik Industri</option>
+                <option value="Teknik Sipil">Teknik Sipil</option>
+                <option value="Sistem Informasi">Sistem Informasi</option>
+                <option value="LP2M / Peneliti">LP2M / Peneliti / Umum</option>
+              </select>
+            </div>
+            <div>
+              <label for="cTopik" class="block text-xs font-bold text-slate-700 mb-1.5">Keperluan / Topik</label>
+              <select id="cTopik" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600">
+                <option value="Konfirmasi Token / Ujian CBT">Konfirmasi Token / Ujian CBT</option>
+                <option value="Konsultasi Tes TOEFL">Konsultasi Tes TOEFL</option>
+                <option value="Bimbingan Abstrak Skripsi">Bimbingan Abstrak Skripsi</option>
+                <option value="Penelitian & Publikasi LP2M">Penelitian & Publikasi LP2M</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="cPesan" class="block text-xs font-bold text-slate-700 mb-1.5">Isi Pesan / Detail Keperluan *</label>
+            <textarea id="cPesan" rows="4" required placeholder="Tuliskan pertanyaan atau jadwal konsultasi yang diajukan..." class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"></textarea>
+          </div>
+
+          <div class="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span class="text-xs text-slate-500">
+              <i class="fa-solid fa-shield-halved text-emerald-700 mr-1"></i> Pesan akan tercatat pada log konsultasi portal.
+            </span>
+            <button type="submit" class="px-6 py-3 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-sm shadow-md transition-all flex items-center justify-center gap-2">
+              <i class="fa-solid fa-paper-plane text-amber-400"></i>
+              <span>Kirim Pesan Sekarang</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Riwayat Pesan Terkirim (Local Session) -->
+        <div id="sentMessagesBox" class="hidden mt-6 pt-5 border-t border-slate-200">
+          <p class="text-xs font-bold text-emerald-800 uppercase tracking-wider mb-2.5">
+            <i class="fa-solid fa-check-double mr-1"></i> Pesan Terkirim (Sesi Ini)
+          </p>
+          <div id="sentMessagesList" class="space-y-2"></div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==========================================
+       FOOTER
+  =========================================== -->
+  <footer class="bg-slate-950 text-slate-400 border-t border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 pb-8 border-b border-slate-800/80">
+        <div class="flex items-center gap-3.5">
+          <div class="w-11 h-11 rounded-xl bg-emerald-900 text-amber-400 flex items-center justify-center font-display font-extrabold text-xl">
+            SM
+          </div>
+          <div>
+            <h3 class="font-display font-bold text-white text-lg">Sitti Mukamilah, M.Pd.</h3>
+            <p class="text-xs text-emerald-400 font-medium">Dosen Bahasa Inggris • Fakultas Teknik • LP2M Universitas Islam Madura</p>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-4 text-xs font-semibold">
+          <a href="#beranda" class="hover:text-amber-400 transition-colors">Beranda</a>
+          <a href="#toefl" class="hover:text-amber-400 transition-colors">Tes TOEFL</a>
+          <a href="#ujian" class="hover:text-amber-400 transition-colors">Ujian Kuliah</a>
+          <a href="#profil" class="hover:text-amber-400 transition-colors">Profil & LP2M</a>
+          <a href="#kontak" class="hover:text-amber-400 transition-colors">Kontak</a>
+        </div>
+      </div>
+      <div class="pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-500">
+        <p>© 2026 Portal Akademik & Ujian — Sitti Mukamilah, M.Pd. | Universitas Islam Madura (UIM).</p>
+        <p>Jl. PP. Miftahul Ulum Bettet, Pamekasan, Jawa Timur</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==========================================
+       MODAL 1: VERIFIKASI PESERTA UJIAN / TOEFL
+  =========================================== -->
+  <div id="verificationModal" class="hidden fixed inset-0 z-[150] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 animate-[fadeIn_0.2s_ease-out]">
+      <div class="flex items-center justify-between mb-3">
+        <span id="verifBadge" class="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold">
+          VERIFIKASI PESERTA CBT
+        </span>
+        <button onclick="closeVerificationModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <h3 id="verifTitle" class="font-display font-bold text-lg text-slate-900 leading-snug mb-1">
+        Nama Ujian
+      </h3>
+      <p class="text-xs text-slate-500 mb-5">
+        Lengkapi identitas Anda untuk memasuki ruang ujian berbasis komputer.
+      </p>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">NIM / NPM Mahasiswa *</label>
+          <input type="text" id="vNim" placeholder="Contoh: 20240201015" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap (Sesuai KRS) *</label>
+          <input type="text" id="vNama" placeholder="Masukkan nama lengkap Anda" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div id="tokenFieldGroup">
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-slate-700">Token Ujian *</label>
+            <button type="button" onclick="fillDemoToken()" class="text-[11px] font-bold text-emerald-700 hover:underline">
+              Gunakan Token Demo (UIM2026)
+            </button>
+          </div>
+          <input type="text" id="vToken" placeholder="Masukkan token dari dosen (misal: UIM2026)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+      </div>
+
+      <div class="mt-6 flex gap-3">
+        <button onclick="closeVerificationModal()" class="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-colors">
+          Batal
+        </button>
+        <button onclick="startCbtSession()" class="flex-[2] py-2.5 px-4 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-sm shadow-md transition-colors flex items-center justify-center gap-2">
+          <span>Masuk Ruang Ujian</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 2: RUANG UJIAN CBT INTERAKTIF (FULLSCREEN)
+  =========================================== -->
+  <div id="cbtRoomModal" class="hidden fixed inset-0 z-[200] bg-slate-100 flex flex-col">
+    <!-- Top Bar CBT -->
+    <div class="bg-slate-900 text-white px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-emerald-700 text-amber-400 flex items-center justify-center font-display font-bold text-sm">
+          CBT
+        </div>
+        <div>
+          <h4 id="cbtExamTitle" class="font-display font-bold text-sm sm:text-base text-white leading-tight">
+            Ujian CBT
+          </h4>
+          <p id="cbtParticipantInfo" class="text-[11px] text-slate-300">
+            Peserta: -
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 sm:gap-4">
+        <!-- Timer -->
+        <div class="bg-slate-800 border border-slate-700 px-3.5 py-1.5 rounded-xl flex items-center gap-2">
+          <i class="fa-regular fa-clock text-amber-400 animate-pulse"></i>
+          <span id="cbtTimerDisplay" class="font-mono font-bold text-sm sm:text-base text-amber-400">10:00</span>
+        </div>
+
+        <button onclick="confirmFinishCbt()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow transition-colors">
+          Selesai & Kumpulkan
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content Area CBT -->
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Question Area (Left 8 cols) -->
+        <div class="lg:col-span-8 bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm flex flex-col justify-between min-h-[420px]">
+          <div>
+            <div class="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
+              <span id="cbtQuestionBadge" class="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold">
+                Soal No. 1 dari 5
+              </span>
+              <span id="cbtSectionLabel" class="text-xs font-semibold text-slate-500">
+                Section
+              </span>
+            </div>
+
+            <!-- Optional Reading / Listening Context Box -->
+            <div id="cbtContextBox" class="hidden mb-5 p-4 rounded-xl bg-slate-50 border-l-4 border-amber-500 text-xs sm:text-sm text-slate-700 leading-relaxed">
+            </div>
+
+            <!-- Question Text -->
+            <p id="cbtQuestionText" class="font-medium text-slate-900 text-base sm:text-lg leading-relaxed mb-6">
+              Pertanyaan akan muncul di sini.
+            </p>
+
+            <!-- Options -->
+            <div id="cbtOptionsList" class="space-y-3"></div>
+          </div>
+
+          <!-- Navigation Footer -->
+          <div class="mt-8 pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
+            <button id="btnPrevQ" onclick="prevQuestion()" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2">
+              <i class="fa-solid fa-chevron-left"></i> Sebelumnya
+            </button>
+            <button id="btnNextQ" onclick="nextQuestion()" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm flex items-center gap-2">
+              <span>Selanjutnya</span> <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Question Navigator Sidebar (Right 4 cols) -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <h5 class="font-display font-bold text-sm text-slate-900 mb-3">Navigasi Nomor Soal</h5>
+            <div id="cbtQuestionGrid" class="grid grid-cols-5 gap-2"></div>
+            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-600 inline-block"></span> Dijawab</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-slate-200 inline-block"></span> Belum</span>
+            </div>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 space-y-1.5">
+            <p class="font-bold"><i class="fa-solid fa-circle-info mr-1"></i> Petunjuk Pengawas (Sitti Mukamilah, M.Pd.)</p>
+            <p class="leading-relaxed text-amber-800">
+              Kerjakan soal secara mandiri dan teliti. Skor dan hasil evaluasi akan langsung dikalkulasi setelah Anda menekan tombol <strong>Selesai & Kumpulkan</strong>.
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 3: HASIL UJIAN & E-SERTIFIKAT TOEFL
+  =========================================== -->
+  <div id="resultModal" class="hidden fixed inset-0 z-[220] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border-2 border-amber-400 my-auto">
+      <div class="text-center border-b border-slate-200 pb-5">
+        <div class="w-16 h-16 rounded-2xl bg-emerald-900 text-amber-400 flex items-center justify-center text-3xl mx-auto mb-3 shadow-lg">
+          <i class="fa-solid fa-award"></i>
+        </div>
+        <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold uppercase tracking-wider">
+          LAPORAN HASIL EVALUASI CBT • UIM
+        </span>
+        <h3 id="resExamTitle" class="font-display font-extrabold text-xl text-slate-900 mt-2">
+          Hasil Ujian
+        </h3>
+      </div>
+
+      <!-- Participant & Score Details -->
+      <div class="py-5 space-y-4">
+        <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex flex-col sm:flex-row justify-between gap-2 text-xs sm:text-sm">
+          <div>
+            <span class="text-slate-500 block text-xs">Nama Peserta</span>
+            <strong id="resNama" class="text-slate-900">-</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-xs">NIM / ID</span>
+            <strong id="resNim" class="text-slate-900">-</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-xs">Dosen Pengampu</span>
+            <strong class="text-emerald-800">Sitti Mukamilah, M.Pd.</strong>
+          </div>
+        </div>
+
+        <!-- Score Box -->
+        <div class="bg-gradient-to-br from-emerald-950 to-emerald-900 text-white rounded-2xl p-6 text-center relative overflow-hidden">
+          <p id="resScoreLabel" class="text-xs uppercase tracking-widest text-amber-300 font-bold">
+            SKOR AKHIR
+          </p>
+          <p id="resScoreValue" class="font-display text-4xl sm:text-5xl font-extrabold text-white my-2">
+            550
+          </p>
+          <p id="resScoreNote" class="text-xs text-emerald-200">
+            Jawaban Benar: 4 dari 5 Soal
+          </p>
+        </div>
+
+        <p class="text-[11px] text-center text-slate-500 italic">
+          Dokumen hasil simulasi digital ini diterbitkan melalui Portal Akademik Sitti Mukamilah, M.Pd. — Fakultas Teknik & LP2M Universitas Islam Madura.
+        </p>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3 pt-2">
+        <button onclick="copyResultSummary()" class="flex-1 py-3 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors">
+          <i class="fa-regular fa-copy"></i> Salin Bukti Skor
+        </button>
+        <button onclick="closeResultModal()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm transition-colors">
+          Tutup & Kembali ke Portal
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 1: VERIFIKASI PESERTA UJIAN / UAS / TOEFL
+  =========================================== -->
+  <div id="verificationModal" class="hidden fixed inset-0 z-[150] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border border-slate-200 animate-[fadeIn_0.2s_ease-out]">
+      <div class="flex items-center justify-between mb-3">
+        <span id="verifBadge" class="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold">
+          VERIFIKASI PESERTA UAS
+        </span>
+        <button onclick="closeVerificationModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <h3 id="verifTitle" class="font-display font-bold text-lg text-slate-900 leading-snug mb-1">
+        Nama Ujian
+      </h3>
+      <p id="verifSubInfo" class="text-xs text-slate-500 mb-5">
+        Lengkapi identitas Anda untuk memasuki ruang ujian berbasis komputer.
+      </p>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">NIM / NPM Mahasiswa *</label>
+          <input type="text" id="vNim" placeholder="Contoh: 20240201015" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap (Sesuai KRS) *</label>
+          <input type="text" id="vNama" placeholder="Masukkan nama lengkap Anda" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div id="verifProdiRow" class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Semester</label>
+            <input type="text" id="vSemesterDisplay" readonly class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs font-bold text-slate-700" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Kelas</label>
+            <input type="text" id="vKelasDisplay" readonly class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-amber-50 text-xs font-extrabold text-amber-900" />
+          </div>
+        </div>
+        <div id="tokenFieldGroup">
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-slate-700">Token Ujian *</label>
+            <button type="button" onclick="fillDemoToken()" class="text-[11px] font-bold text-emerald-700 hover:underline">
+              Isi Token Kelas Otomatis
+            </button>
+          </div>
+          <input type="text" id="vToken" placeholder="Masukkan token dari dosen (misal: UAS-UIM)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm uppercase font-mono focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+      </div>
+
+      <div class="mt-6 flex gap-3">
+        <button onclick="closeVerificationModal()" class="flex-1 py-2.5 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-sm transition-colors">
+          Batal
+        </button>
+        <button onclick="startCbtSession()" class="flex-[2] py-2.5 px-4 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-sm shadow-md transition-colors flex items-center justify-center gap-2">
+          <span>Mulai Ujian (Acak Soal)</span>
+          <i class="fa-solid fa-shuffle"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 2: RUANG UJIAN CBT INTERAKTIF (FULLSCREEN)
+  =========================================== -->
+  <div id="cbtRoomModal" class="hidden fixed inset-0 z-[200] bg-slate-100 flex flex-col">
+    <!-- Top Bar CBT -->
+    <div class="bg-slate-900 text-white px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-emerald-700 text-amber-400 flex items-center justify-center font-display font-bold text-sm">
+          CBT
+        </div>
+        <div>
+          <h4 id="cbtExamTitle" class="font-display font-bold text-sm sm:text-base text-white leading-tight">
+            Ujian CBT
+          </h4>
+          <p id="cbtParticipantInfo" class="text-[11px] text-slate-300">
+            Peserta: -
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 sm:gap-4">
+        <!-- Timer -->
+        <div class="bg-slate-800 border border-slate-700 px-3.5 py-1.5 rounded-xl flex items-center gap-2">
+          <i class="fa-regular fa-clock text-amber-400 animate-pulse"></i>
+          <span id="cbtTimerDisplay" class="font-mono font-bold text-sm sm:text-base text-amber-400">20:00</span>
+        </div>
+
+        <button onclick="confirmFinishCbt()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm shadow transition-colors">
+          Selesai & Kumpulkan
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Content Area CBT -->
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        <!-- Question Area (Left 8 cols) -->
+        <div class="lg:col-span-8 bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm flex flex-col justify-between min-h-[420px]">
+          <div>
+            <div class="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
+              <span id="cbtQuestionBadge" class="px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 text-xs font-bold">
+                Soal No. 1 dari 10
+              </span>
+              <span id="cbtSectionLabel" class="text-xs font-semibold text-slate-500">
+                Acak Penuh • Soal & Opsi
+              </span>
+            </div>
+
+            <!-- Optional Reading / Listening Context Box -->
+            <div id="cbtContextBox" class="hidden mb-5 p-4 rounded-xl bg-slate-50 border-l-4 border-amber-500 text-xs sm:text-sm text-slate-700 leading-relaxed">
+            </div>
+
+            <!-- Question Text -->
+            <p id="cbtQuestionText" class="font-medium text-slate-900 text-base sm:text-lg leading-relaxed mb-6">
+              Pertanyaan akan muncul di sini.
+            </p>
+
+            <!-- Options -->
+            <div id="cbtOptionsList" class="space-y-3"></div>
+          </div>
+
+          <!-- Navigation Footer -->
+          <div class="mt-8 pt-5 border-t border-slate-100 flex items-center justify-between gap-3">
+            <button id="btnPrevQ" onclick="prevQuestion()" class="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2">
+              <i class="fa-solid fa-chevron-left"></i> Sebelumnya
+            </button>
+            <button id="btnNextQ" onclick="nextQuestion()" class="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm flex items-center gap-2">
+              <span>Selanjutnya</span> <i class="fa-solid fa-chevron-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Question Navigator Sidebar (Right 4 cols) -->
+        <div class="lg:col-span-4 space-y-4">
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+            <h5 class="font-display font-bold text-sm text-slate-900 mb-3">Navigasi Nomor Soal</h5>
+            <div id="cbtQuestionGrid" class="grid grid-cols-5 gap-2"></div>
+            <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-emerald-600 inline-block"></span> Dijawab</span>
+              <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-slate-200 inline-block"></span> Belum</span>
+            </div>
+          </div>
+
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 space-y-1.5">
+            <p class="font-bold"><i class="fa-solid fa-shield-halved mr-1"></i> Kebijakan UAS Sitti Mukamilah, M.Pd.</p>
+            <p class="leading-relaxed text-amber-800">
+              Urutan soal dan pilihan jawaban Anda diacak secara unik oleh sistem. Setelah dikumpulkan, <strong>nilai dan pembahasan disembunyikan</strong> dan langsung dikirim ke Rekap Admin.
+            </p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 3: KONFIRMASI SELESAI (NILAI & PEMBAHASAN DISEMBUNYIKAN UNTUK UAS)
+  =========================================== -->
+  <div id="resultModal" class="hidden fixed inset-0 z-[220] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-8 shadow-2xl border-2 border-emerald-600 my-auto">
+      <div class="text-center border-b border-slate-200 pb-5">
+        <div class="w-16 h-16 rounded-2xl bg-emerald-900 text-amber-400 flex items-center justify-center text-3xl mx-auto mb-3 shadow-lg">
+          <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <span id="resStatusBadge" class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold uppercase tracking-wider">
+          JAWABAN BERHASIL DIKIRIM & TERKUNCI
+        </span>
+        <h3 id="resExamTitle" class="font-display font-extrabold text-xl text-slate-900 mt-2">
+          Ujian Akhir Semester (UAS)
+        </h3>
+      </div>
+
+      <!-- Participant & Receipt Details -->
+      <div class="py-5 space-y-4">
+        <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 grid grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div>
+            <span class="text-slate-500 block text-[11px]">Nama Mahasiswa</span>
+            <strong id="resNama" class="text-slate-900">-</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[11px]">NIM / NPM</span>
+            <strong id="resNim" class="text-slate-900">-</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[11px]">Kelas & Semester</span>
+            <strong id="resClassSem" class="text-emerald-800">-</strong>
+          </div>
+          <div>
+            <span class="text-slate-500 block text-[11px]">Kode Bukti (Receipt ID)</span>
+            <strong id="resReceiptId" class="font-mono text-amber-700">-</strong>
+          </div>
+        </div>
+
+        <!-- Hidden Score Notice Box (For UAS) vs Score Box (For TOEFL Practice) -->
+        <div id="uasHiddenScoreBox" class="bg-gradient-to-br from-slate-900 to-emerald-950 text-white rounded-2xl p-6 text-center space-y-2.5 border border-emerald-700/60">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/20 text-amber-300 text-xs font-bold">
+            <i class="fa-solid fa-eye-slash"></i> NILAI & PEMBAHASAN DISEMBUNYIKAN
+          </div>
+          <h4 class="font-display font-bold text-lg text-white">
+            Lembar Jawaban Telah Masuk ke Rekap Admin
+          </h4>
+          <p class="text-xs text-emerald-100/85 leading-relaxed max-w-md mx-auto">
+            Sesuai ketentuan akademik <strong>Sitti Mukamilah, M.Pd.</strong>, nilai akhir dan kunci pembahasan hanya dapat diakses oleh Admin/Dosen pengampu.
+          </p>
+          <div id="syncDeliveryStatus" class="pt-2 text-xs font-semibold text-emerald-400">
+            <i class="fa-solid fa-cloud-arrow-up mr-1"></i> Tersinkronisasi otomatis ke perangkat Admin!
+          </div>
+        </div>
+
+        <!-- TOEFL Practice Score Box (Only shown if mode === 'toefl') -->
+        <div id="toeflScoreBox" class="hidden bg-gradient-to-br from-emerald-950 to-emerald-900 text-white rounded-2xl p-6 text-center">
+          <p class="text-xs uppercase tracking-widest text-amber-300 font-bold">PREDIKSI SKOR TOEFL ITP</p>
+          <p id="resScoreValue" class="font-display text-4xl sm:text-5xl font-extrabold text-white my-2">550</p>
+          <p id="resScoreNote" class="text-xs text-emerald-200">-</p>
+        </div>
+
+        <!-- Backup Sync Code / WhatsApp Fallback -->
+        <div id="backupSyncContainer" class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 text-xs space-y-2">
+          <p class="font-bold text-amber-950 flex items-center justify-between">
+            <span><i class="fa-solid fa-mobile-screen-button mr-1"></i> Cadangan Pengiriman ke HP Admin (Jika Offline)</span>
+          </p>
+          <p class="text-amber-800 text-[11px]">
+            Jika ujian dikerjakan tanpa koneksi internet, Anda dapat menyalin <strong>Kode Sinkronisasi</strong> atau mengirimnya langsung ke WhatsApp Dosen.
+          </p>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button type="button" onclick="copySyncPayload()" class="px-3 py-1.5 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-bold text-[11px] flex items-center gap-1.5">
+              <i class="fa-regular fa-copy"></i> Salin Kode Sync Admin
+            </button>
+            <button type="button" onclick="sendViaWhatsApp()" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-1.5">
+              <i class="fa-brands fa-whatsapp"></i> Kirim Bukti ke WA Dosen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3 pt-2">
+        <button onclick="closeResultModal()" class="w-full py-3 px-4 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm transition-colors">
+          Selesai & Kembali ke Beranda
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 4: GERBANG PIN ADMIN (DOSEN)
+  =========================================== -->
+  <div id="adminGateModal" class="hidden fixed inset-0 z-[230] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-slate-200 text-center">
+      <div class="w-14 h-14 rounded-2xl bg-slate-900 text-amber-400 flex items-center justify-center text-2xl mx-auto mb-3 shadow">
+        <i class="fa-solid fa-user-lock"></i>
+      </div>
+      <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+        KHUSUS ADMIN / DOSEN PENGAMPU
+      </span>
+      <h3 class="font-display font-extrabold text-xl text-slate-900 mt-2">
+        Panel Rekap Nilai & Bank Soal
+      </h3>
+      <p class="text-xs text-slate-500 mt-1 mb-5">
+        Masukkan PIN Admin <strong>Sitti Mukamilah, M.Pd.</strong> untuk membuka seluruh nilai mahasiswa, pembahasan soal, dan sinkronisasi lintas HP.
+      </p>
+
+      <div class="text-left mb-4">
+        <div class="flex items-center justify-between mb-1">
+          <label class="text-xs font-bold text-slate-700">PIN Keamanan Admin</label>
+          <span class="text-[11px] text-emerald-700 font-semibold">PIN Default: 123456</span>
+        </div>
+        <input type="password" id="adminPinInput" maxlength="10" placeholder="Masukkan PIN (123456)" onkeydown="if(event.key==='Enter') verifyAdminPin()" class="w-full px-4 py-3 rounded-xl border border-slate-300 text-center font-mono text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+      </div>
+
+      <div class="flex gap-2.5">
+        <button onclick="closeAdminGate()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-xs hover:bg-slate-50">
+          Batal
+        </button>
+        <button onclick="verifyAdminPin()" class="flex-[2] py-2.5 rounded-xl bg-slate-900 hover:bg-emerald-900 text-amber-400 font-bold text-xs shadow">
+          Buka Dashboard Admin
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 5: DASHBOARD ADMIN REKAP NILAI LINTAS HP & BANK SOAL
+  =========================================== -->
+  <div id="adminDashboardModal" class="hidden fixed inset-0 z-[240] bg-slate-100 flex flex-col">
+    <!-- Top Header Admin -->
+    <div class="bg-slate-950 text-white px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 shadow-lg">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-display font-extrabold text-lg">
+          <i class="fa-solid fa-crown"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 class="font-display font-extrabold text-base sm:text-lg text-white">
+              Admin Rekap Nilai UAS — Sitti Mukamilah, M.Pd.
+            </h3>
+            <span class="hidden sm:inline-block px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-500/30">
+              TERHUBUNG LINTAS HP
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Rekap Nilai Real-Time Kelas A, B, C, D (Ganjil & Genap) • Kunci Jawaban & Pembahasan
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <button onclick="exportRekapCsv()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow">
+          <i class="fa-solid fa-file-excel"></i> Export Excel / CSV
+        </button>
+        <button onclick="closeAdminDashboard()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5">
+          <i class="fa-solid fa-xmark"></i> Tutup Admin
+        </button>
+      </div>
+    </div>
+
+    <!-- Admin Sub-Navigation Tabs -->
+    <div class="bg-white border-b border-slate-200 px-4 sm:px-8 py-2.5 flex flex-wrap items-center gap-2">
+      <button onclick="switchAdminTab('rekap')" id="adm-tab-rekap" class="adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-amber-400">
+        <i class="fa-solid fa-table-list mr-1.5"></i> Rekap Nilai Mahasiswa (<span id="admTotalCount">0</span>)
+      </button>
+      <button onclick="switchAdminTab('pembahasan')" id="adm-tab-pembahasan" class="adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">
+        <i class="fa-solid fa-key mr-1.5"></i> Kunci Jawaban & Pembahasan Per Kelas
+      </button>
+      <button onclick="switchAdminTab('tambahsoal')" id="adm-tab-tambahsoal" class="adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">
+        <i class="fa-solid fa-circle-plus mr-1.5"></i> Tambah Soal Baru
+      </button>
+      <button onclick="switchAdminTab('importsync')" id="adm-tab-importsync" class="adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100">
+        <i class="fa-solid fa-mobile-retro mr-1.5"></i> Import Kode Sync Offline
+      </button>
+    </div>
+
+    <!-- Admin Body Content -->
+    <div class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div class="max-w-7xl mx-auto">
+
+        <!-- ADMIN TAB 1: REKAP NILAI MAHASISWA -->
+        <div id="adm-panel-rekap" class="space-y-5">
+          <!-- Filter Bar Admin -->
+          <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Cari Nama / NIM</label>
+              <input type="text" id="admSearch" onkeyup="renderAdminTable()" placeholder="Ketik Nama atau NIM..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Semester</label>
+              <select id="admFilterSem" onchange="renderAdminTable()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+                <option value="all">Semua Semester</option>
+                <option value="ganjil">Semester Ganjil</option>
+                <option value="genap">Semester Genap</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Kelas</label>
+              <select id="admFilterKelas" onchange="renderAdminTable()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+                <option value="all">Semua Kelas (A–D)</option>
+                <option value="A">Kelas A</option>
+                <option value="B">Kelas B</option>
+                <option value="C">Kelas C</option>
+                <option value="D">Kelas D</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Program Studi</label>
+              <select id="admFilterProdi" onchange="renderAdminTable()" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white">
+                <option value="all">Semua Prodi</option>
+                <option value="Teknik Informatika">Teknik Informatika</option>
+                <option value="Teknik Industri">Teknik Industri</option>
+                <option value="Teknik Sipil">Teknik Sipil</option>
+                <option value="Sistem Informasi">Sistem Informasi</option>
+                <option value="Pendidikan Bahasa Inggris">Pend. Bahasa Inggris</option>
+              </select>
+            </div>
+            <div class="flex items-end">
+              <button onclick="resetAdminFilters()" class="w-full py-2 px-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700">
+                Reset Filter
+              </button>
+            </div>
+          </div>
+
+          <!-- Table Rekap Nilai -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-900 text-slate-200 uppercase text-[11px]">
+                    <th class="py-3.5 px-4">No</th>
+                    <th class="py-3.5 px-4">Waktu & Receipt</th>
+                    <th class="py-3.5 px-4">NIM</th>
+                    <th class="py-3.5 px-4">Nama Mahasiswa</th>
+                    <th class="py-3.5 px-4">Prodi</th>
+                    <th class="py-3.5 px-4">Semester / Kelas</th>
+                    <th class="py-3.5 px-4 text-center">Benar / Total</th>
+                    <th class="py-3.5 px-4 text-center">Nilai Akhir</th>
+                    <th class="py-3.5 px-4 text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="adminRekapTableBody" class="divide-y divide-slate-200">
+                  <!-- Rendered via JS -->
+                </tbody>
+              </table>
+            </div>
+            <div id="adminEmptyTableMsg" class="hidden p-10 text-center text-slate-500 text-xs">
+              Belum ada data mahasiswa yang mengumpulkan UAS sesuai filter ini.
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 2: KUNCI JAWABAN & PEMBAHASAN PER KELAS -->
+        <div id="adm-panel-pembahasan" class="hidden space-y-5">
+          <div class="bg-white rounded-2xl p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h4 class="font-display font-bold text-base text-slate-900">Bank Soal, Kunci Jawaban & Pembahasan (Rahasia Admin)</h4>
+              <p class="text-xs text-slate-500">Pilih Semester dan Kelas untuk meninjau soal beserta kunci jawaban benarnya.</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <select id="admKeySem" onchange="renderAdminAnswerKey()" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="ganjil">Semester Ganjil</option>
+                <option value="genap">Semester Genap</option>
+              </select>
+              <select id="admKeyKelas" onchange="renderAdminAnswerKey()" class="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white">
+                <option value="A">Kelas A</option>
+                <option value="B">Kelas B</option>
+                <option value="C">Kelas C</option>
+                <option value="D">Kelas D</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="adminAnswerKeyList" class="space-y-3"></div>
+        </div>
+
+        <!-- ADMIN TAB 3: TAMBAH SOAL BARU KE KELAS -->
+        <div id="adm-panel-tambahsoal" class="hidden max-w-2xl mx-auto">
+          <div class="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-xs">
+            <h4 class="font-display font-bold text-lg text-slate-900 mb-1">Tambah Soal Baru ke Bank Soal UAS</h4>
+            <p class="text-xs text-slate-500 mb-5">Soal yang ditambahkan akan langsung tersinkron ke perangkat mahasiswa saat memilih kelas terkait.</p>
+
+            <form onsubmit="handleAddCustomQuestion(event)" class="space-y-4 text-xs">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Target Semester *</label>
+                  <select id="newQSem" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white font-semibold">
+                    <option value="ganjil">Semester Ganjil</option>
+                    <option value="genap">Semester Genap</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Target Kelas *</label>
+                  <select id="newQKelas" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white font-semibold">
+                    <option value="A">Kelas A</option>
+                    <option value="B">Kelas B</option>
+                    <option value="C">Kelas C</option>
+                    <option value="D">Kelas D</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Teks Bacaan / Konteks (Opsional)</label>
+                <textarea id="newQContext" rows="2" placeholder="Isi teks bacaan singkat jika ada..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300"></textarea>
+              </div>
+
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Pertanyaan Soal *</label>
+                <textarea id="newQText" rows="2" required placeholder="Tuliskan pertanyaan Bahasa Inggris..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300"></textarea>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block font-bold text-emerald-800 mb-1">Pilihan Jawaban BENAR (Kunci) *</label>
+                  <input type="text" id="newQOptCorrect" required placeholder="Jawaban yang benar" class="w-full px-3.5 py-2 rounded-xl border-2 border-emerald-500 bg-emerald-50/40" />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Pengecoh 1 *</label>
+                  <input type="text" id="newQOpt2" required placeholder="Pilihan salah 1" class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Pengecoh 2 *</label>
+                  <input type="text" id="newQOpt3" required placeholder="Pilihan salah 2" class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+                </div>
+                <div>
+                  <label class="block font-bold text-slate-700 mb-1">Pengecoh 3 *</label>
+                  <input type="text" id="newQOpt4" required placeholder="Pilihan salah 3" class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+                </div>
+              </div>
+
+              <div>
+                <label class="block font-bold text-slate-700 mb-1">Pembahasan Singkat (Khusus Admin) *</label>
+                <input type="text" id="newQExplanation" required placeholder="Alasan gramatikal / penjelasan kunci jawaban..." class="w-full px-3.5 py-2 rounded-xl border border-slate-300" />
+              </div>
+
+              <button type="submit" class="w-full py-3 rounded-xl bg-emerald-900 hover:bg-emerald-800 text-white font-bold text-sm shadow">
+                Simpan Soal ke Bank Soal Kelas
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- ADMIN TAB 4: IMPORT KODE SYNC OFFLINE DARI HP MAHASISWA -->
+        <div id="adm-panel-importsync" class="hidden max-w-2xl mx-auto">
+          <div class="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-xs space-y-4">
+            <h4 class="font-display font-bold text-lg text-slate-900">Import Kode Sinkronisasi dari HP Mahasiswa</h4>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              Apabila mahasiswa mengerjakan ujian di area tanpa sinyal dan mengirimkan <strong>Kode Sync Admin</strong> melalui WhatsApp, tempelkan kode tersebut di bawah ini untuk memasukkannya ke Rekap Nilai.
+            </p>
+            <textarea id="importSyncInput" rows="4" placeholder="Tempel kode sync (contoh: UIM-SYNC:eyJuaW0iOi...) di sini..." class="w-full px-4 py-3 rounded-xl border border-slate-300 font-mono text-xs"></textarea>
+            <button onclick="processImportSyncCode()" class="px-6 py-3 rounded-xl bg-slate-900 hover:bg-emerald-900 text-amber-400 font-bold text-xs shadow">
+              Proses & Masukkan ke Rekap Nilai
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       MODAL 6: DETAIL JAWABAN PER MAHASISWA (KHUSUS ADMIN)
+  =========================================== -->
+  <div id="adminStudentDetailModal" class="hidden fixed inset-0 z-[250] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="p-5 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h4 id="detailStudentName" class="font-display font-bold text-base">Detail Lembar Jawaban</h4>
+          <p id="detailStudentMeta" class="text-xs text-amber-400">-</p>
+        </div>
+        <button onclick="document.getElementById('adminStudentDetailModal').classList.add('hidden')" class="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="detailStudentAnswersBody" class="p-5 overflow-y-auto space-y-3 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- ==========================================
+       JAVASCRIPT LOGIC (UAS PER KELAS, ACAK PENUH, SYNC ADMIN)
+  =========================================== -->
+  <script>
+    // ------------------------------------------
+    // 1. TOAST NOTIFICATION SYSTEM
+    // ------------------------------------------
+    function showToast(title, message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        warning: 'bg-amber-500 text-slate-950 border-amber-600',
+        error: 'bg-red-600 text-white border-red-700',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      const icons = {
+        success: 'fa-circle-check text-amber-400',
+        warning: 'fa-triangle-exclamation text-slate-950',
+        error: 'fa-circle-xmark text-white',
+        info: 'fa-circle-info text-amber-400'
+      };
+
+      toast.className = `pointer-events-auto rounded-2xl p-4 shadow-xl border ${colors[type]} flex items-start gap-3 transition-all duration-300 transform translate-y-2 opacity-0`;
+      toast.innerHTML = `
+        <i class="fa-solid ${icons[type]} text-lg mt-0.5"></i>
+        <div class="flex-1 text-xs">
+          <p class="font-bold text-sm">${title}</p>
+          <p class="opacity-90 mt-0.5 leading-relaxed">${message}</p>
+        </div>
+      `;
+
+      container.appendChild(toast);
+      requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+      }, 4200);
+    }
+
+    // ------------------------------------------
+    // 2. NAVIGATION & MOBILE DRAWER
+    // ------------------------------------------
+    const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+    const mobileDrawer = document.getElementById('mobileDrawer');
+    const mobileMenuIcon = document.getElementById('mobileMenuIcon');
+
+    function closeMobileDrawer() {
+      mobileDrawer.classList.add('hidden');
+      mobileMenuIcon.className = 'fa-solid fa-bars text-xl';
+    }
+
+    mobileMenuBtn.addEventListener('click', () => {
+      const isHidden = mobileDrawer.classList.contains('hidden');
+      mobileDrawer.classList.toggle('hidden');
+      mobileMenuIcon.className = isHidden ? 'fa-solid fa-xmark text-xl' : 'fa-solid fa-bars text-xl';
+    });
+
+    document.querySelectorAll('.mobile-nav-link').forEach(link => {
+      link.addEventListener('click', closeMobileDrawer);
+    });
+
+    function activatePortalSection(navKey) {
+      document.querySelectorAll('.nav-link').forEach(link => {
+        if (link.dataset.nav === navKey && navKey !== 'uas-khusus' && navKey !== 'admin') {
+          link.classList.add('text-emerald-900', 'bg-emerald-50');
+          link.classList.remove('text-slate-600');
+        } else if (link.dataset.nav !== 'uas-khusus' && link.dataset.nav !== 'admin') {
+          link.classList.remove('text-emerald-900', 'bg-emerald-50');
+          link.classList.add('text-slate-600');
+        }
+      });
+    }
+
+    // ------------------------------------------
+    // 3. UPLOAD & PREVIEW FOTO PROFIL DOSEN
+    // ------------------------------------------
+    function handlePhotoUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        showToast('Format Tidak Valid', 'Silakan pilih file gambar (JPG/PNG).', 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        document.getElementById('profileImagePreview').src = e.target.result;
+        document.getElementById('profileImagePreview').classList.remove('hidden');
+        document.getElementById('photoPlaceholder').classList.add('hidden');
+        document.getElementById('resetPhotoBtn').classList.remove('hidden');
+        showToast('Foto Profil Diperbarui', 'Foto profil Sitti Mukamilah, M.Pd. berhasil dipasang.', 'success');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function resetProfilePhoto() {
+      document.getElementById('profileImagePreview').src = '';
+      document.getElementById('profileImagePreview').classList.add('hidden');
+      document.getElementById('photoPlaceholder').classList.remove('hidden');
+      document.getElementById('resetPhotoBtn').classList.add('hidden');
+      document.getElementById('photoInput').value = '';
+    }
+
+    // ------------------------------------------
+    // 4. BANK SOAL KHUSUS UAS PER SEMESTER (GANJIL/GENAP) & KELAS (A, B, C, D)
+    // ------------------------------------------
+    const uasQuestionBank = {
+      ganjil: {
+        A: [
+          {
+            id: 'gA1',
+            context: '<strong>Technical Abstract Excerpt:</strong><br/>"This research investigates the implementation of cloud-based learning management systems to enhance student engagement in higher education institutions."',
+            question: 'What is the primary focus of the research described above?',
+            options: [
+              'Investigating cloud-based learning systems to improve student engagement.',
+              'Replacing university lecturers with automated software.',
+              'Reducing internet bandwidth costs in rural campuses.',
+              'Developing hardware components for computer laboratories.'
+            ],
+            answer: 0,
+            explanation: 'Kalimat utama menyatakan "investigates the implementation of cloud-based learning management systems to enhance student engagement".'
+          },
+          {
+            id: 'gA2',
+            context: '',
+            question: 'In academic writing, the section that briefly summarizes the background, methodology, results, and conclusion is called the _______.',
+            options: ['Abstract', 'Appendix', 'Glossary', 'Index'],
+            answer: 0,
+            explanation: 'Abstract adalah ringkasan singkat (150–250 kata) yang mencakup latar belakang, metode, hasil, dan kesimpulan artikel ilmiah.'
+          },
+          {
+            id: 'gA3',
+            context: '',
+            question: 'The network architecture _______ by the engineering team before the final deployment next week.',
+            options: ['must be verified', 'must verifying', 'have verified', 'verifies'],
+            answer: 0,
+            explanation: 'Kalimat pasif dengan modal "must" menggunakan pola: must + be + Verb-3 (must be verified).'
+          },
+          {
+            id: 'gA4',
+            context: '',
+            question: 'Which term refers to a preliminary version of a software or engineering model built to test a concept?',
+            options: ['Prototype', 'Mainframe', 'Syntax', 'Bandwidth'],
+            answer: 0,
+            explanation: 'Prototype adalah purwarupa atau model awal yang dibuat untuk menguji konsep/desain sebelum produksi penuh.'
+          },
+          {
+            id: 'gA5',
+            context: '',
+            question: 'Neither the server administrator nor the technicians _______ aware of the sudden power outage.',
+            options: ['were', 'was', 'is', 'has been'],
+            answer: 0,
+            explanation: 'Pada korelatif "Neither... nor...", kata kerja mengikuti subjek terdekat (the technicians = jamak), sehingga menggunakan "were".'
+          },
+          {
+            id: 'gA6',
+            context: '',
+            question: 'To ensure data integrity, all user inputs _______ validated on both the client and server sides.',
+            options: ['should be', 'should', 'is being', 'has'],
+            answer: 0,
+            explanation: 'Bentuk pasif setelah modal "should" adalah "should be + V3 (validated)".'
+          },
+          {
+            id: 'gA7',
+            context: '',
+            question: 'The word "mitigate" in engineering risk management is closest in meaning to _______.',
+            options: ['reduce or minimize', 'accelerate', 'ignore completely', 'duplicate'],
+            answer: 0,
+            explanation: 'Mitigate berarti mengurangi atau meminimalkan dampak risiko.'
+          },
+          {
+            id: 'gA8',
+            context: '',
+            question: 'Choose the most formal sentence suitable for an international engineering journal:',
+            options: [
+              'Empirical findings demonstrate a 25% reduction in energy consumption.',
+              'We saw that the machine used way less electricity than before.',
+              'The gadget saved tons of power during our quick test.',
+              'Everybody noticed the power bill dropped a lot.'
+            ],
+            answer: 0,
+            explanation: 'Bahasa akademik menghindari kata informal seperti "way less", "tons of", dan menggunakan istilah objektif seperti "Empirical findings demonstrate".'
+          }
+        ],
+        B: [
+          {
+            id: 'gB1',
+            context: '<strong>Engineering Report Excerpt:</strong><br/>"Renewable energy integration into existing power grids requires advanced forecasting algorithms to balance supply and demand fluctuations."',
+            question: 'Why are advanced forecasting algorithms needed in renewable energy grids?',
+            options: [
+              'To balance fluctuations between energy supply and demand.',
+              'To eliminate the need for solar panels and wind turbines.',
+              'To increase fossil fuel consumption during peak hours.',
+              'To disconnect residential areas from the main grid.'
+            ],
+            answer: 0,
+            explanation: 'Teks menyebutkan algoritma peramalan dibutuhkan "to balance supply and demand fluctuations".'
+          },
+          {
+            id: 'gB2',
+            context: '',
+            question: 'Every civil engineering project _______ a comprehensive environmental impact assessment prior to construction.',
+            options: ['requires', 'require', 'requiring', 'are required'],
+            answer: 0,
+            explanation: 'Subjek tunggal "Every civil engineering project" membutuhkan kata kerja tunggal present tense "requires".'
+          },
+          {
+            id: 'gB3',
+            context: '',
+            question: 'The structural load test was postponed _______ severe weather conditions at the construction site.',
+            options: ['due to', 'because', 'although', 'despite of'],
+            answer: 0,
+            explanation: '"Due to" diikuti oleh frasa nomina (severe weather conditions), sedangkan "because" diikuti klausa lengkap.'
+          },
+          {
+            id: 'gB4',
+            context: '',
+            question: 'In industrial engineering, "bottleneck" refers to _______.',
+            options: [
+              'a point of congestion that slows down the entire production process',
+              'a packaging machine used in beverage factories',
+              'an automated quality control sensor',
+              'a surplus of raw materials in storage'
+            ],
+            answer: 0,
+            explanation: 'Bottleneck adalah titik hambatan atau kemacetan yang memperlambat kapasitas keseluruhan sistem produksi.'
+          },
+          {
+            id: 'gB5',
+            context: '',
+            question: 'Had the safety protocol been followed strictly, the laboratory incident _______.',
+            options: [
+              'would have been prevented',
+              'will be prevented',
+              'would prevent',
+              'had prevented'
+            ],
+            answer: 0,
+            explanation: 'Conditional Sentence Type 3 (Inversi: Had + S + V3) berpasangan dengan "would have + been + V3" (pasif).'
+          },
+          {
+            id: 'gB6',
+            context: '',
+            question: 'The researchers calibrated the sensors _______ accurate temperature measurements could be recorded.',
+            options: ['so that', 'in order to', 'for', 'because of'],
+            answer: 0,
+            explanation: '"So that" diikuti oleh klausa (subjek + modal/kata kerja: accurate temperature measurements could be recorded).'
+          },
+          {
+            id: 'gB7',
+            context: '',
+            question: 'The antonym of the academic adjective "feasible" is _______.',
+            options: ['impractical', 'viable', 'achievable', 'workable'],
+            answer: 0,
+            explanation: 'Feasible berarti layak/dapat dilaksanakan; lawan katanya adalah impractical (tidak praktis/tidak layak).'
+          },
+          {
+            id: 'gB8',
+            context: '',
+            question: 'Which citation style is most commonly used in IEEE engineering publications?',
+            options: [
+              'Numbered references in square brackets [1]',
+              'Footnotes at the bottom of every page only',
+              'Informal hyperlinks without author names',
+              'Color-coded margin notes'
+            ],
+            answer: 0,
+            explanation: 'Standar IEEE dalam bidang teknik menggunakan penomoran referensi di dalam kurung siku seperti [1], [2].'
+          }
+        ],
+        C: [
+          {
+            id: 'gC1',
+            context: '<strong>Passage:</strong><br/>"Artificial Intelligence in manufacturing enables predictive maintenance, allowing engineers to detect equipment anomalies before catastrophic failures occur."',
+            question: 'What is the main benefit of predictive maintenance mentioned in the passage?',
+            options: [
+              'Detecting equipment anomalies before major failures happen.',
+              'Replacing all human engineers in manufacturing plants.',
+              'Increasing the frequency of machine breakdowns.',
+              'Eliminating the need for electricity in factories.'
+            ],
+            answer: 0,
+            explanation: 'Teks menjelaskan predictive maintenance memungkinkan deteksi anomali peralatan sebelum terjadi kerusakan fatal.'
+          },
+          {
+            id: 'gC2',
+            context: '',
+            question: 'By the time the external auditors arrive tomorrow, our team _______ the final quality report.',
+            options: [
+              'will have completed',
+              'has completed',
+              'will be completing',
+              'completed'
+            ],
+            answer: 0,
+            explanation: 'Keterangan waktu "By the time + Simple Present" menandakan Future Perfect Tense (will have + V3).'
+          },
+          {
+            id: 'gC3',
+            context: '',
+            question: 'The manual recommends _______ the battery pack before disassembling the main circuit board.',
+            options: ['disconnecting', 'to disconnect', 'disconnect', 'disconnected'],
+            answer: 0,
+            explanation: 'Kata kerja "recommend" diikuti langsung oleh Gerund (Verb-ing: disconnecting).'
+          },
+          {
+            id: 'gC4',
+            context: '',
+            question: 'What does the term "latency" mean in computer networks and telecommunications?',
+            options: [
+              'The time delay between a data request and its response',
+              'The maximum storage capacity of a hard drive',
+              'The physical length of fiber-optic cables',
+              'The encryption password of a wireless router'
+            ],
+            answer: 0,
+            explanation: 'Latency adalah waktu tunda (delay) antara pengiriman permintaan data hingga respons diterima.'
+          },
+          {
+            id: 'gC5',
+            context: '',
+            question: 'Not only _______ improve system efficiency, but it also reduces operational expenses.',
+            options: ['does automation', 'automation does', 'automation', 'is automation'],
+            answer: 0,
+            explanation: 'Inversi negatif setelah "Not only" di awal kalimat membutuhkan auxiliary verb sebelum subjek (does automation).'
+          },
+          {
+            id: 'gC6',
+            context: '',
+            question: 'The word "anomalies" in technical diagnostics is closest in meaning to _______.',
+            options: ['irregularities', 'standards', 'solutions', 'certifications'],
+            answer: 0,
+            explanation: 'Anomalies berarti penyimpangan atau ketidakteraturan (irregularities) dari kondisi normal.'
+          },
+          {
+            id: 'gC7',
+            context: '',
+            question: 'In a research paper, the "Literature Review" section primarily serves to _______.',
+            options: [
+              'synthesize previous studies and identify research gaps',
+              'list the prices of laboratory equipment',
+              'present raw survey questionnaires without analysis',
+              'thank the sponsors and family members'
+            ],
+            answer: 0,
+            explanation: 'Literature Review berfungsi mensintesis penelitian terdahulu dan mengidentifikasi celah penelitian (research gap).'
+          },
+          {
+            id: 'gC8',
+            context: '',
+            question: 'All laboratory personnel are required to wear protective goggles _______ handling hazardous chemicals.',
+            options: ['while', 'during', 'despite', 'unless'],
+            answer: 0,
+            explanation: '"While" dapat diikuti langsung oleh Participle/Verb-ing (while handling) untuk menyatakan dua aktivitas bersamaan.'
+          }
+        ],
+        D: [
+          {
+            id: 'gD1',
+            context: '<strong>Passage:</strong><br/>"Sustainable urban infrastructure relies on permeable pavements and smart drainage systems to prevent flooding and replenish groundwater reserves."',
+            question: 'How do permeable pavements contribute to sustainable urban infrastructure?',
+            options: [
+              'By preventing floods and replenishing groundwater.',
+              'By blocking rainwater from entering the soil.',
+              'By increasing surface heat in metropolitan areas.',
+              'By eliminating the need for bridges and highways.'
+            ],
+            answer: 0,
+            explanation: 'Permeable pavements (perkerasan berpori) membantu mencegah banjir dan mengisi kembali cadangan air tanah.'
+          },
+          {
+            id: 'gD2',
+            context: '',
+            question: 'The committee requested that the principal investigator _______ a revised budget proposal.',
+            options: ['submit', 'submits', 'submitted', 'will submit'],
+            answer: 0,
+            explanation: 'Subjunctive setelah kata kerja "request that" menggunakan bare infinitive (Verb-1 tanpa -s: submit).'
+          },
+          {
+            id: 'gD3',
+            context: '',
+            question: 'A significant number of peer-reviewed articles _______ published in international journals this semester.',
+            options: ['have been', 'has been', 'was', 'is'],
+            answer: 0,
+            explanation: 'Frasa "A number of + plural noun" selalu dianggap jamak, sehingga menggunakan "have been".'
+          },
+          {
+            id: 'gD4',
+            context: '',
+            question: 'In engineering documentation, "specifications" (specs) refer to _______.',
+            options: [
+              'detailed technical requirements and performance standards',
+              'informal guesses about project completion dates',
+              'marketing slogans for social media ads',
+              'employee attendance records'
+            ],
+            answer: 0,
+            explanation: 'Specifications adalah rincian persyaratan teknis dan standar kinerja suatu produk atau sistem.'
+          },
+          {
+            id: 'gD5',
+            context: '',
+            question: 'The new algorithm performs _______ than the conventional method under high-traffic loads.',
+            options: ['significantly better', 'more better', 'most best', 'as better'],
+            answer: 0,
+            explanation: 'Bentuk komparatif dari "well/good" adalah "better", yang dapat diperkuat dengan adverb "significantly".'
+          },
+          {
+            id: 'gD6',
+            context: '',
+            question: 'The word "replenish" in environmental engineering means to _______.',
+            options: ['refill or restore', 'deplete or empty', 'contaminate', 'evaporate'],
+            answer: 0,
+            explanation: 'Replenish berarti mengisi kembali atau memulihkan sumber daya (refill/restore).'
+          },
+          {
+            id: 'gD7',
+            context: '',
+            question: 'Which transition phrase is best used to introduce a contrasting result in academic writing?',
+            options: ['Conversely,', 'Furthermore,', 'Similarly,', 'In addition,'],
+            answer: 0,
+            explanation: '"Conversely" digunakan untuk menunjukkan hubungan kontras atau kebalikan dari pernyataan sebelumnya.'
+          },
+          {
+            id: 'gD8',
+            context: '',
+            question: 'Before submitting a manuscript to an indexed journal, authors must check for _______ to ensure originality.',
+            options: ['plagiarism', 'typography', 'bandwidth', 'ergonomics'],
+            answer: 0,
+            explanation: 'Pengecekan plagiarisme (plagiarism check) wajib dilakukan untuk menjamin orisinalitas karya ilmiah.'
+          }
+        ]
+      },
+      genap: {
+        A: [
+          {
+            id: 'pA1',
+            context: '<strong>Academic Presentation Excerpt:</strong><br/>"During a thesis defense, presenters should allocate sufficient time to explain their research methodology and discuss the practical implications of their findings."',
+            question: 'What should presenters emphasize during a thesis defense according to the excerpt?',
+            options: [
+              'Research methodology and practical implications of the findings.',
+              'Reading every single word from the slides without eye contact.',
+              'Skipping the data analysis section to save time.',
+              'Memorizing the entire bibliography list.'
+            ],
+            answer: 0,
+            explanation: 'Teks menekankan penjelasan metodologi penelitian dan implikasi praktis dari temuan penelitian.'
+          },
+          {
+            id: 'pA2',
+            context: '',
+            question: 'If the database server _______ optimized earlier, the application would not experience frequent timeouts.',
+            options: ['had been', 'has been', 'was', 'were'],
+            answer: 0,
+            explanation: 'Mixed/Past Conditional (If + Past Perfect Passive: had been optimized) untuk kondisi lampau yang tidak terpenuhi.'
+          },
+          {
+            id: 'pA3',
+            context: '',
+            question: 'In software development, "scalability" refers to a system’s ability to _______.',
+            options: [
+              'handle growing amounts of work or users gracefully',
+              'weigh physical hardware components accurately',
+              'delete old backup files automatically',
+              'translate source code into spoken languages'
+            ],
+            answer: 0,
+            explanation: 'Scalability adalah kemampuan sistem untuk menangani peningkatan beban kerja atau jumlah pengguna secara efisien.'
+          },
+          {
+            id: 'pA4',
+            context: '',
+            question: 'The engineering faculty _______ international workshops annually to enhance academic collaboration.',
+            options: ['organizes', 'organize', 'are organizing', 'have organize'],
+            answer: 0,
+            explanation: 'Subjek tunggal "The engineering faculty" dengan keterangan rutin "annually" menggunakan Simple Present "organizes".'
+          },
+          {
+            id: 'pA5',
+            context: '',
+            question: 'Which phrase is most appropriate when concluding a formal scientific presentation?',
+            options: [
+              'In conclusion, our proposed model outperforms existing benchmarks.',
+              'That is all guys, thanks for listening to my talk.',
+              'I guess we are done here, any random questions?',
+              'So yeah, that is basically what we built.'
+            ],
+            answer: 0,
+            explanation: 'Ungkapan penutup presentasi ilmiah formal menggunakan penanda wacana seperti "In conclusion," diikuti ringkasan kontribusi utama.'
+          },
+          {
+            id: 'pA6',
+            context: '',
+            question: 'The data collected from the field sensors _______ analyzed using statistical software.',
+            options: ['were', 'was', 'is being', 'has'],
+            answer: 0,
+            explanation: 'Dalam bahasa Inggris akademik formal, "data" merupakan bentuk jamak dari "datum", sehingga menggunakan "were".'
+          },
+          {
+            id: 'pA7',
+            context: '',
+            question: 'The word "implications" in a research conclusion refers to _______.',
+            options: [
+              'potential consequences or applications of the research findings',
+              'grammatical errors found in the draft',
+              'the cost of printing the thesis',
+              'the names of the examiners'
+            ],
+            answer: 0,
+            explanation: 'Implications berarti dampak, konsekuensi, atau penerapan praktis/teoretis dari hasil penelitian.'
+          },
+          {
+            id: 'pA8',
+            context: '',
+            question: 'You should back up your source code repository regularly _______ hardware failure occurs.',
+            options: ['in case', 'unless', 'whereas', 'therefore'],
+            answer: 0,
+            explanation: '"In case" digunakan untuk menyatakan tindakan pencegahan/antisipasi terhadap kemungkinan terjadinya sesuatu.'
+          }
+        ],
+        B: [
+          {
+            id: 'pB1',
+            context: '<strong>Technical Correspondence:</strong><br/>"Please find attached the revised project timeline and resource allocation chart for your review and approval."',
+            question: 'What is the main purpose of this email sentence?',
+            options: [
+              'To submit a revised project schedule and resource chart for approval.',
+              'To cancel the upcoming engineering project.',
+              'To complain about delayed salary payments.',
+              'To request a vacation leave.'
+            ],
+            answer: 0,
+            explanation: 'Kalimat tersebut menyampaikan lampiran jadwal proyek yang telah direvisi untuk ditinjau dan disetujui.'
+          },
+          {
+            id: 'pB2',
+            context: '',
+            question: 'The manufacturing plant installed solar panels _______ reduce its carbon footprint.',
+            options: ['in order to', 'so that', 'because', 'despite'],
+            answer: 0,
+            explanation: '"In order to" diikuti langsung oleh Verb-1 (reduce) untuk menyatakan tujuan.'
+          },
+          {
+            id: 'pB3',
+            context: '',
+            question: 'In ergonomics and industrial safety, "PPE" stands for _______.',
+            options: [
+              'Personal Protective Equipment',
+              'Primary Power Engineering',
+              'Public Project Evaluation',
+              'Programmable Process Engine'
+            ],
+            answer: 0,
+            explanation: 'PPE adalah singkatan standar internasional untuk Personal Protective Equipment (Alat Pelindung Diri / APD).'
+          },
+          {
+            id: 'pB4',
+            context: '',
+            question: 'Scarcely _______ the simulation started when an unexpected voltage drop occurred.',
+            options: ['had', 'has', 'was', 'did'],
+            answer: 0,
+            explanation: 'Kata keterangan negatif "Scarcely" di awal kalimat memicu inversi Past Perfect: Scarcely + had + S + V3.'
+          },
+          {
+            id: 'pB5',
+            context: '',
+            question: 'Which word is closest in meaning to "obsolete" in technology management?',
+            options: ['outdated', 'innovative', 'essential', 'durable'],
+            answer: 0,
+            explanation: 'Obsolete berarti usang atau sudah tidak digunakan lagi karena tergantikan teknologi baru (outdated).'
+          },
+          {
+            id: 'pB6',
+            context: '',
+            question: 'The technical specifications must be adhered _______ strictly by all subcontractors.',
+            options: ['to', 'with', 'at', 'for'],
+            answer: 0,
+            explanation: 'Preposisi pasangan tetap untuk kata kerja "adhere" adalah "to" (adhere to = mematuhi).'
+          },
+          {
+            id: 'pB7',
+            context: '',
+            question: 'A "curriculum vitae" (CV) tailored for an engineering position should highlight _______.',
+            options: [
+              'technical skills, certifications, projects, and academic qualifications',
+              'childhood hobbies and favorite movies',
+              'unrelated gossip about previous coworkers',
+              'unverified claims without evidence'
+            ],
+            answer: 0,
+            explanation: 'CV profesional menonjolkan kompetensi teknis, sertifikasi, portofolio proyek, dan kualifikasi akademik.'
+          },
+          {
+            id: 'pB8',
+            context: '',
+            question: 'Despite _______ limited funding, the student robotics team won first place at the national competition.',
+            options: ['having', 'have', 'had', 'they had'],
+            answer: 0,
+            explanation: 'Preposisi "Despite" diikuti oleh Gerund (Verb-ing: having) atau frasa nomina.'
+          }
+        ],
+        C: [
+          {
+            id: 'pC1',
+            context: '<strong>Passage:</strong><br/>"Internet of Things (IoT) sensors deployed in precision agriculture monitor soil moisture and nutrient levels in real time, optimizing irrigation schedules."',
+            question: 'How do IoT sensors help in precision agriculture?',
+            options: [
+              'By monitoring soil conditions in real time to optimize irrigation.',
+              'By preventing rain from falling on crops.',
+              'By replacing all agricultural crops with synthetic materials.',
+              'By increasing water wastage during dry seasons.'
+            ],
+            answer: 0,
+            explanation: 'Sensor IoT memantau kelembaban dan nutrisi tanah secara real-time untuk mengoptimalkan jadwal irigasi.'
+          },
+          {
+            id: 'pC2',
+            context: '',
+            question: 'The microcontroller _______ programmed in C++ before being integrated into the robotic arm.',
+            options: ['was', 'were', 'has', 'have'],
+            answer: 0,
+            explanation: 'Subjek tunggal "The microcontroller" dalam bentuk pasif lampau menggunakan "was + V3 (programmed)".'
+          },
+          {
+            id: 'pC3',
+            context: '',
+            question: 'In data science and software engineering, "open-source" means _______.',
+            options: [
+              'software whose source code is publicly accessible and modifiable',
+              'software that can only be used without an internet connection',
+              'hardware components made of transparent plastic',
+              'proprietary software owned exclusively by one corporation'
+            ],
+            answer: 0,
+            explanation: 'Open-source berarti kode sumbernya terbuka untuk umum sehingga dapat dipelajari, dimodifikasi, dan didistribusikan.'
+          },
+          {
+            id: 'pC4',
+            context: '',
+            question: 'The more complex the encryption algorithm is, _______ it becomes for unauthorized parties to breach.',
+            options: ['the harder', 'harder', 'the hardest', 'more hard'],
+            answer: 0,
+            explanation: 'Pola Double Comparative: The + comparative..., the + comparative... (The more complex..., the harder...).'
+          },
+          {
+            id: 'pC5',
+            context: '',
+            question: 'The word "deployed" in software and engineering contexts means _______.',
+            options: [
+              'installed and put into active operation',
+              'permanently deleted from memory',
+              'postponed indefinitely',
+              'hidden from system administrators'
+            ],
+            answer: 0,
+            explanation: 'Deployed berarti dipasang dan dioperasikan secara aktif di lingkungan produksi/lapangan.'
+          },
+          {
+            id: 'pC6',
+            context: '',
+            question: 'Neither the hardware interface nor the software drivers _______ compatible with the legacy operating system.',
+            options: ['are', 'is', 'was', 'has been'],
+            answer: 0,
+            explanation: 'Subjek terdekat setelah "nor" adalah "the software drivers" (jamak), maka verb yang tepat adalah "are".'
+          },
+          {
+            id: 'pC7',
+            context: '',
+            question: 'When writing a formal cover letter for an internship, the salutation "Dear Hiring Manager," should end with a _______.',
+            options: ['comma or colon', 'exclamation mark', 'question mark', 'semicolon'],
+            answer: 0,
+            explanation: 'Dalam korespondensi bisnis berbahasa Inggris, salam pembuka diikuti koma (,) atau titik dua (:).'
+          },
+          {
+            id: 'pC8',
+            context: '',
+            question: 'The prototype underwent rigorous testing _______ ensure compliance with international safety standards.',
+            options: ['to', 'for', 'so', 'that'],
+            answer: 0,
+            explanation: 'Infinitive of purpose "to + Verb-1 (to ensure)" digunakan untuk menyatakan tujuan tindakan.'
+          }
+        ],
+        D: [
+          {
+            id: 'pD1',
+            context: '<strong>Passage:</strong><br/>"Geotechnical site investigations are essential prior to constructing high-rise buildings in order to evaluate soil bearing capacity and foundation stability."',
+            question: 'Why are geotechnical site investigations conducted before constructing high-rise buildings?',
+            options: [
+              'To assess soil bearing capacity and foundation stability.',
+              'To design the interior decoration of the lobby.',
+              'To calculate the monthly electricity bills of tenants.',
+              'To select paint colors for the exterior walls.'
+            ],
+            answer: 0,
+            explanation: 'Investigasi geoteknik dilakukan untuk mengevaluasi daya dukung tanah (soil bearing capacity) dan stabilitas pondasi.'
+          },
+          {
+            id: 'pD2',
+            context: '',
+            question: 'Had the engineers detected the micro-cracks during inspection, they _______ the bridge immediately.',
+            options: [
+              'would have reinforced',
+              'will reinforce',
+              'reinforced',
+              'would reinforce'
+            ],
+            answer: 0,
+            explanation: 'Conditional Type 3 (Had + S + V3) berpasangan dengan "would have + V3 (would have reinforced)".'
+          },
+          {
+            id: 'pD3',
+            context: '',
+            question: 'In civil and structural engineering, "tensile strength" refers to a material’s resistance to _______.',
+            options: [
+              'being pulled apart or stretched',
+              'catching fire at high temperatures',
+              'dissolving in freshwater',
+              'conducting electric currents'
+            ],
+            answer: 0,
+            explanation: 'Tensile strength (kuat tarik) adalah ketahanan material terhadap gaya tarikan sebelum putus.'
+          },
+          {
+            id: 'pD4',
+            context: '',
+            question: 'The project manager insisted that every team member _______ the weekly progress briefing.',
+            options: ['attend', 'attends', 'attended', 'attending'],
+            answer: 0,
+            explanation: 'Subjunctive setelah "insisted that" menggunakan Verb-1 dasar (attend).'
+          },
+          {
+            id: 'pD5',
+            context: '',
+            question: 'Which linking word is used to show a cause-and-effect relationship in formal technical reports?',
+            options: ['Consequently,', 'Meanwhile,', 'Nevertheless,', 'Likewise,'],
+            answer: 0,
+            explanation: '"Consequently" (akibatnya/oleh karena itu) menunjukkan hubungan sebab-akibat.'
+          },
+          {
+            id: 'pD6',
+            context: '',
+            question: 'The word "rigorous" in scientific testing is closest in meaning to _______.',
+            options: ['thorough and strict', 'careless and brief', 'optional', 'superficial'],
+            answer: 0,
+            explanation: 'Rigorous berarti sangat teliti, ketat, dan menyeluruh (thorough and strict).'
+          },
+          {
+            id: 'pD7',
+            context: '',
+            question: 'A well-structured executive summary should be written _______ busy stakeholders can grasp the key outcomes quickly.',
+            options: ['so that', 'in order to', 'due to', 'despite'],
+            answer: 0,
+            explanation: '"So that" diikuti klausa lengkap (busy stakeholders can grasp...) untuk menyatakan tujuan.'
+          },
+          {
+            id: 'pD8',
+            context: '',
+            question: 'All measurements in the international journal manuscript must be converted _______ SI (Metric) units.',
+            options: ['into', 'at', 'with', 'from'],
+            answer: 0,
+            explanation: 'Kata kerja "convert" berpasangan dengan preposisi "into" (converted into SI units).'
+          }
+        ]
+      }
+    };
+
+    // Bank Soal TOEFL Simulasi
+    const toeflQuestionBank = {
+      listening: [
+        {
+          context: '<strong>Audio Script Simulation:</strong><br/><em>Man:</em> "Excuse me, could you tell me where the Faculty of Engineering seminar is being held?"<br/><em>Woman:</em> "It was originally scheduled for Room 204, but due to the large number of participants, it has been moved to the main auditorium."',
+          question: 'What does the woman mean?',
+          options: [
+            'The seminar location was changed to a larger room.',
+            'The seminar has been canceled.',
+            'Room 204 is currently being renovated.',
+            'Only a few participants registered for the seminar.'
+          ],
+          answer: 0
+        },
+        {
+          context: '<strong>Audio Script Simulation:</strong><br/><em>Woman:</em> "Have you submitted your abstract to the LP2M journal portal yet?"<br/><em>Man:</em> "Not yet. Mrs. Sitti Mukamilah suggested revising the methodology section first."',
+          question: 'What will the man probably do next?',
+          options: [
+            'Revise the methodology section before submitting.',
+            'Submit the abstract immediately.',
+            'Ask someone else to write the methodology.',
+            'Cancel his journal publication.'
+          ],
+          answer: 0
+        }
+      ],
+      structure: [
+        {
+          context: '',
+          question: 'The research proposal _______ by the LP2M review committee before the funding is approved.',
+          options: ['must be evaluated', 'must evaluate', 'evaluating', 'has evaluated'],
+          answer: 0
+        },
+        {
+          context: '',
+          question: 'Modern cloud computing architectures allow engineers _______ large datasets more efficiently than ever before.',
+          options: ['to process', 'process', 'processing', 'processed'],
+          answer: 0
+        }
+      ],
+      reading: [
+        {
+          context: '<strong>Passage Excerpt:</strong><br/>"English for Specific Purposes (ESP) focuses on equipping university students with linguistic skills tailored to their academic and professional disciplines."',
+          question: 'According to the passage, what is the primary emphasis of ESP?',
+          options: [
+            'Developing discipline-specific academic and professional language skills.',
+            'Memorizing classical English literature.',
+            'Focusing exclusively on casual daily conversation.',
+            'Replacing core engineering courses with linguistics.'
+          ],
+          answer: 0
+        }
+      ]
+    };
+
+    // ------------------------------------------
+    // 5. STATE & STORAGE (CROSS-DEVICE CLOUD + LOCAL FALLBACK)
+    // ------------------------------------------
+    let selectedUasSem = 'ganjil';
+    let allSubmissions = []; // Gabungan dari Cloud Firestore & LocalStorage
+    let customAddedQuestions = []; // Soal tambahan dari Admin
+
+    // Load local backup on startup
+    function loadLocalData() {
+      try {
+        const localSubs = JSON.parse(localStorage.getItem('uim_uas_submissions_v2') || '[]');
+        if (Array.isArray(localSubs) && allSubmissions.length === 0) {
+          allSubmissions = localSubs;
+        }
+        const localQs = JSON.parse(localStorage.getItem('uim_uas_custom_q_v2') || '[]');
+        if (Array.isArray(localQs) && customAddedQuestions.length === 0) {
+          customAddedQuestions = localQs;
+        }
+      } catch (e) {
+        console.warn('Local storage read error:', e);
+      }
+      updateAdminBadges();
+    }
+
+    function saveLocalBackup() {
+      try {
+        localStorage.setItem('uim_uas_submissions_v2', JSON.stringify(allSubmissions));
+        localStorage.setItem('uim_uas_custom_q_v2', JSON.stringify(customAddedQuestions));
+      } catch (e) {}
+    }
+
+    // Callback saat Firebase Cloud Sync siap
+    window.onCloudSyncReady = function(db, appId, user) {
+      if (typeof window.__fbListenAll === 'function') {
+        window.__fbListenAll(
+          (cloudSubs) => {
+            // Merge cloud & local unique by receiptId
+            const map = new Map();
+            allSubmissions.forEach(item => map.set(item.receiptId, item));
+            cloudSubs.forEach(item => map.set(item.receiptId, item));
+            allSubmissions = Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            saveLocalBackup();
+            updateAdminBadges();
+            if (!document.getElementById('adminDashboardModal').classList.contains('hidden')) {
+              renderAdminTable();
+            }
+          },
+          (cloudQs) => {
+            customAddedQuestions = cloudQs;
+            saveLocalBackup();
+            renderUasClassCards();
+          }
+        );
+      }
+    };
+
+    function updateAdminBadges() {
+      const countEl = document.getElementById('admTotalCount');
+      if (countEl) countEl.innerText = allSubmissions.length;
+    }
+
+    // ------------------------------------------
+    // 6. RENDER MENU KHUSUS UAS (SEMESTER GANJIL/GENAP & KELAS A, B, C, D)
+    // ------------------------------------------
+    function selectUasSemester(sem) {
+      selectedUasSem = sem;
+      const btnGanjil = document.getElementById('sem-btn-ganjil');
+      const btnGenap = document.getElementById('sem-btn-genap');
+
+      if (sem === 'ganjil') {
+        btnGanjil.className = 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 text-slate-950 shadow transition-all flex items-center gap-2';
+        btnGenap.className = 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-emerald-100 hover:text-white transition-all flex items-center gap-2';
+      } else {
+        btnGenap.className = 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-amber-400 text-slate-950 shadow transition-all flex items-center gap-2';
+        btnGanjil.className = 'px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-emerald-100 hover:text-white transition-all flex items-center gap-2';
+      }
+
+      renderUasClassCards();
+    }
+
+    function getQuestionsForClass(sem, kelas) {
+      const base = (uasQuestionBank[sem] && uasQuestionBank[sem][kelas]) ? [...uasQuestionBank[sem][kelas]] : [];
+      const extra = customAddedQuestions.filter(q => q.semester === sem && q.kelas === kelas);
+      return [...base, ...extra];
+    }
+
+    function renderUasClassCards() {
+      const prodi = document.getElementById('uasProdiSelect').value;
+      const semLabel = selectedUasSem === 'ganjil' ? 'Semester Ganjil' : 'Semester Genap';
+      document.getElementById('uasActiveHeading').innerText = `Paket Soal UAS — ${semLabel} (${prodi})`;
+
+      const grid = document.getElementById('uasClassGrid');
+      grid.innerHTML = '';
+
+      const classes = [
+        { code: 'A', label: 'Kelas A', color: 'border-emerald-500', badge: 'bg-emerald-100 text-emerald-900', btn: 'bg-emerald-900 hover:bg-emerald-800 text-white', token: `UAS-${selectedUasSem.toUpperCase()}-A` },
+        { code: 'B', label: 'Kelas B', color: 'border-blue-500', badge: 'bg-blue-100 text-blue-900', btn: 'bg-slate-900 hover:bg-blue-800 text-white', token: `UAS-${selectedUasSem.toUpperCase()}-B` },
+        { code: 'C', label: 'Kelas C', color: 'border-amber-500', badge: 'bg-amber-100 text-amber-900', btn: 'bg-amber-500 hover:bg-amber-400 text-slate-950', token: `UAS-${selectedUasSem.toUpperCase()}-C` },
+        { code: 'D', label: 'Kelas D', color: 'border-purple-500', badge: 'bg-purple-100 text-purple-900', btn: 'bg-slate-900 hover:bg-purple-800 text-white', token: `UAS-${selectedUasSem.toUpperCase()}-D` }
+      ];
+
+      classes.forEach(cls => {
+        const qCount = getQuestionsForClass(selectedUasSem, cls.code).length;
+        const card = document.createElement('div');
+        card.className = `bg-white rounded-2xl p-5 border-2 ${cls.color} shadow-sm hover:shadow-lg transition-all flex flex-col justify-between`;
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="px-3 py-1 rounded-lg ${cls.badge} text-xs font-extrabold">
+                ${cls.label.toUpperCase()}
+              </span>
+              <span class="text-[11px] font-bold text-slate-400 uppercase">${semLabel}</span>
+            </div>
+            <h4 class="font-display font-extrabold text-xl text-slate-900">
+              UAS Bahasa Inggris • ${cls.label}
+            </h4>
+            <p class="text-xs text-slate-500 mt-1 font-medium">
+              ${prodi}
+            </p>
+
+            <div class="mt-4 pt-3 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
+              <div class="flex justify-between">
+                <span><i class="fa-solid fa-file-circle-question text-emerald-700 mr-1"></i> Paket Soal:</span>
+                <strong class="text-slate-900">${qCount} Soal Khusus</strong>
+              </div>
+              <div class="flex justify-between">
+                <span><i class="fa-solid fa-shuffle text-amber-600 mr-1"></i> Pengacakan:</span>
+                <strong class="text-emerald-700">Soal & Opsi Acak</strong>
+              </div>
+              <div class="flex justify-between">
+                <span><i class="fa-solid fa-eye-slash text-slate-500 mr-1"></i> Hasil & Kunci:</span>
+                <strong class="text-slate-700">Khusus Admin</strong>
+              </div>
+            </div>
+          </div>
+
+          <button onclick="openUasVerification('${selectedUasSem}', '${cls.code}', '${prodi}', '${cls.token}')" class="mt-5 w-full py-3 px-4 rounded-xl ${cls.btn} font-extrabold text-xs shadow transition-all flex items-center justify-center gap-2">
+            <span>Masuk Ujian ${cls.label}</span>
+            <i class="fa-solid fa-arrow-right"></i>
+          </button>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    // ------------------------------------------
+    // 7. FISHER-YATES FULL SHUFFLE (SOAL & OPSI JAWABAN ACAK)
+    // ------------------------------------------
+    function fisherYatesShuffle(array) {
+      const arr = [...array];
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function buildFullyRandomizedExam(rawQuestions) {
+      // 1. Acak urutan seluruh soal
+      const shuffledQuestions = fisherYatesShuffle(rawQuestions);
+
+      // 2. Untuk setiap soal, acak juga urutan opsi pilihan ganda (A, B, C, D) dan lacak indeks jawaban benar baru
+      return shuffledQuestions.map((q, newIdx) => {
+        const indexedOptions = q.options.map((optText, origIdx) => ({
+          text: optText,
+          isCorrect: origIdx === q.answer
+        }));
+        const shuffledOptions = fisherYatesShuffle(indexedOptions);
+        const newCorrectIndex = shuffledOptions.findIndex(o => o.isCorrect);
+
+        return {
+          ...q,
+          displayNumber: newIdx + 1,
+          shuffledOptions: shuffledOptions.map(o => o.text),
+          correctIndex: newCorrectIndex
+        };
+      });
+    }
+
+    // ------------------------------------------
+    // 8. CBT ENGINE (VERIFIKASI -> RUANG UJIAN -> SUBMIT)
+    // ------------------------------------------
+    let cbtSession = {
+      mode: 'uas', // 'uas' | 'toefl'
+      semester: 'ganjil',
+      kelas: 'A',
+      prodi: '',
+      subType: '',
+      expectedToken: '',
+      title: '',
+      nim: '',
+      nama: '',
+      questions: [],
+      currentIndex: 0,
+      userAnswers: [],
+      timerSeconds: 1200,
+      timerInterval: null,
+      lastSubmissionRecord: null
+    };
+
+    function openUasVerification(sem, kelas, prodi, expectedToken) {
+      cbtSession.mode = 'uas';
+      cbtSession.semester = sem;
+      cbtSession.kelas = kelas;
+      cbtSession.prodi = prodi;
+      cbtSession.expectedToken = expectedToken;
+      cbtSession.title = `UAS Bahasa Inggris — Kelas ${kelas} (${sem === 'ganjil' ? 'Semester Ganjil' : 'Semester Genap'})`;
+
+      document.getElementById('verifBadge').innerText = `VERIFIKASI UAS • KELAS ${kelas}`;
+      document.getElementById('verifTitle').innerText = cbtSession.title;
+      document.getElementById('verifSubInfo').innerText = `Prodi: ${prodi} • Soal & opsi diacak penuh setiap sesi.`;
+      document.getElementById('verifProdiRow').classList.remove('hidden');
+      document.getElementById('vSemesterDisplay').value = sem === 'ganjil' ? 'Semester Ganjil' : 'Semester Genap';
+      document.getElementById('vKelasDisplay').value = `Kelas ${kelas} (${prodi})`;
+      document.getElementById('vToken').value = '';
+
+      document.getElementById('verificationModal').classList.remove('hidden');
+    }
+
+    function openVerificationModal(mode, subType, title) {
+      cbtSession.mode = 'toefl';
+      cbtSession.subType = subType;
+      cbtSession.title = title;
+      cbtSession.expectedToken = 'TOEFL-UIM';
+
+      document.getElementById('verifBadge').innerText = 'SIMULASI TOEFL ITP';
+      document.getElementById('verifTitle').innerText = title;
+      document.getElementById('verifSubInfo').innerText = 'Simulasi latihan TOEFL ITP UIM.';
+      document.getElementById('verifProdiRow').classList.add('hidden');
+      document.getElementById('vToken').value = 'TOEFL-UIM';
+
+      document.getElementById('verificationModal').classList.remove('hidden');
+    }
+
+    function closeVerificationModal() {
+      document.getElementById('verificationModal').classList.add('hidden');
+    }
+
+    function fillDemoToken() {
+      document.getElementById('vToken').value = cbtSession.expectedToken || 'UAS-UIM';
+      showToast('Token Diisi', `Token ujian (${document.getElementById('vToken').value}) telah diisikan.`, 'info');
+    }
+
+    function startCbtSession() {
+      const nim = document.getElementById('vNim').value.trim();
+      const nama = document.getElementById('vNama').value.trim();
+      const token = document.getElementById('vToken').value.trim();
+
+      if (!nim || !nama) {
+        showToast('Identitas Wajib Diisi', 'Silakan masukkan NIM dan Nama Lengkap sesuai KRS.', 'error');
+        return;
+      }
+
+      if (!token) {
+        showToast('Token Ujian Kosong', 'Masukkan token ujian atau klik "Isi Token Kelas Otomatis".', 'warning');
+        return;
+      }
+
+      let rawPool = [];
+      let durationMinutes = 20;
+
+      if (cbtSession.mode === 'uas') {
+        rawPool = getQuestionsForClass(cbtSession.semester, cbtSession.kelas);
+        durationMinutes = 20;
+      } else {
+        if (cbtSession.subType === 'full') {
+          rawPool = [...toeflQuestionBank.listening, ...toeflQuestionBank.structure, ...toeflQuestionBank.reading];
+          durationMinutes = 25;
+        } else {
+          rawPool = [...toeflQuestionBank[cbtSession.subType]];
+          durationMinutes = 10;
+        }
+      }
+
+      // Acak penuh soal DAN urutan opsi jawaban setiap kali masuk!
+      const randomizedQuestions = buildFullyRandomizedExam(rawPool);
+
+      cbtSession.nim = nim;
+      cbtSession.nama = nama;
+      cbtSession.questions = randomizedQuestions;
+      cbtSession.currentIndex = 0;
+      cbtSession.userAnswers = new Array(randomizedQuestions.length).fill(null);
+      cbtSession.timerSeconds = durationMinutes * 60;
+
+      closeVerificationModal();
+
+      document.getElementById('cbtExamTitle').innerText = cbtSession.title;
+      document.getElementById('cbtParticipantInfo').innerText = `${nama} (${nim}) • Pengampu: Sitti Mukamilah, M.Pd.`;
+      document.getElementById('cbtRoomModal').classList.remove('hidden');
+
+      renderCbtQuestion();
+      startCbtTimer();
+      showToast('Soal Diacak Penuh', `Selamat mengerjakan UAS, ${nama}. Urutan soal & jawaban unik untuk sesi Anda.`, 'success');
+    }
+
+    function startCbtTimer() {
+      if (cbtSession.timerInterval) clearInterval(cbtSession.timerInterval);
+      updateTimerDisplay();
+      cbtSession.timerInterval = setInterval(() => {
+        cbtSession.timerSeconds--;
+        updateTimerDisplay();
+        if (cbtSession.timerSeconds <= 0) {
+          clearInterval(cbtSession.timerInterval);
+          showToast('Waktu Habis', 'Waktu ujian selesai, jawaban otomatis dikumpulkan ke Admin.', 'warning');
+          finishCbtSession();
+        }
+      }, 1000);
+    }
+
+    function updateTimerDisplay() {
+      const m = Math.floor(cbtSession.timerSeconds / 60);
+      const s = cbtSession.timerSeconds % 60;
+      document.getElementById('cbtTimerDisplay').innerText = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function renderCbtQuestion() {
+      const idx = cbtSession.currentIndex;
+      const total = cbtSession.questions.length;
+      const q = cbtSession.questions[idx];
+
+      document.getElementById('cbtQuestionBadge').innerText = `Soal No. ${idx + 1} dari ${total}`;
+      document.getElementById('cbtSectionLabel').innerText = cbtSession.mode === 'uas'
+        ? `Kelas ${cbtSession.kelas} (${cbtSession.semester.toUpperCase()}) • Acak Penuh`
+        : 'TOEFL Prediction Simulation';
+
+      const contextBox = document.getElementById('cbtContextBox');
+      if (q.context) {
+        contextBox.innerHTML = q.context;
+        contextBox.classList.remove('hidden');
+      } else {
+        contextBox.classList.add('hidden');
+      }
+
+      document.getElementById('cbtQuestionText').innerText = q.question;
+
+      const optionsList = document.getElementById('cbtOptionsList');
+      optionsList.innerHTML = '';
+      const letters = ['A', 'B', 'C', 'D'];
+
+      q.shuffledOptions.forEach((optText, optIdx) => {
+        const isSelected = cbtSession.userAnswers[idx] === optIdx;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => {
+          cbtSession.userAnswers[idx] = optIdx;
+          renderCbtQuestion();
+        };
+        btn.className = `w-full text-left p-4 rounded-xl border-2 transition-all flex items-center gap-3.5 ${
+          isSelected
+            ? 'border-emerald-700 bg-emerald-50 text-emerald-950 font-semibold shadow-xs'
+            : 'border-slate-200 hover:border-slate-300 bg-white text-slate-700'
+        }`;
+        btn.innerHTML = `
+          <span class="w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 ${
+            isSelected ? 'bg-emerald-800 text-amber-400' : 'bg-slate-100 text-slate-600'
+          }">
+            ${letters[optIdx]}
+          </span>
+          <span class="text-sm">${optText}</span>
+        `;
+        optionsList.appendChild(btn);
+      });
+
+      document.getElementById('btnPrevQ').disabled = idx === 0;
+      const nextBtn = document.getElementById('btnNextQ');
+      if (idx === total - 1) {
+        nextBtn.innerHTML = `<span>Selesai & Kumpulkan</span> <i class="fa-solid fa-paper-plane"></i>`;
+        nextBtn.onclick = confirmFinishCbt;
+      } else {
+        nextBtn.innerHTML = `<span>Selanjutnya</span> <i class="fa-solid fa-chevron-right"></i>`;
+        nextBtn.onclick = () => {
+          cbtSession.currentIndex++;
+          renderCbtQuestion();
+        };
+      }
+
+      renderQuestionNavigator();
+    }
+
+    function prevQuestion() {
+      if (cbtSession.currentIndex > 0) {
+        cbtSession.currentIndex--;
+        renderCbtQuestion();
+      }
+    }
+
+    function renderQuestionNavigator() {
+      const grid = document.getElementById('cbtQuestionGrid');
+      grid.innerHTML = '';
+      cbtSession.questions.forEach((_, idx) => {
+        const isAnswered = cbtSession.userAnswers[idx] !== null;
+        const isCurrent = idx === cbtSession.currentIndex;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.onclick = () => {
+          cbtSession.currentIndex = idx;
+          renderCbtQuestion();
+        };
+        btn.innerText = idx + 1;
+        btn.className = `h-9 rounded-lg text-xs font-bold transition-all ${
+          isCurrent ? 'ring-2 ring-amber-500 ring-offset-1 ' : ''
+        }${isAnswered ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+        grid.appendChild(btn);
+      });
+    }
+
+    function confirmFinishCbt() {
+      finishCbtSession();
+    }
+
+    async function finishCbtSession() {
+      if (cbtSession.timerInterval) clearInterval(cbtSession.timerInterval);
+      document.getElementById('cbtRoomModal').classList.add('hidden');
+
+      let correctCount = 0;
+      const answerDetails = cbtSession.questions.map((q, idx) => {
+        const chosenIdx = cbtSession.userAnswers[idx];
+        const isCorrect = chosenIdx === q.correctIndex;
+        if (isCorrect) correctCount++;
+        return {
+          question: q.question,
+          chosenText: chosenIdx !== null ? q.shuffledOptions[chosenIdx] : '(Tidak Dijawab)',
+          correctText: q.shuffledOptions[q.correctIndex],
+          isCorrect: isCorrect,
+          explanation: q.explanation || ''
+        };
+      });
+
+      const total = cbtSession.questions.length;
+      const finalScore = Math.round((correctCount / total) * 100);
+      const receiptId = 'UIM-' + Date.now().toString(36).toUpperCase();
+      const submittedAt = new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+
+      document.getElementById('resExamTitle').innerText = cbtSession.title;
+      document.getElementById('resNama').innerText = cbtSession.nama;
+      document.getElementById('resNim').innerText = cbtSession.nim;
+      document.getElementById('resReceiptId').innerText = receiptId;
+
+      if (cbtSession.mode === 'uas') {
+        // NILAI & PEMBAHASAN DISEMBUNYIKAN DARI MAHASISWA
+        document.getElementById('resStatusBadge').innerText = 'JAWABAN TERKUNCI & TERKIRIM KE ADMIN';
+        document.getElementById('resClassSem').innerText = `Kelas ${cbtSession.kelas} • ${cbtSession.semester === 'ganjil' ? 'Sem. Ganjil' : 'Sem. Genap'} (${cbtSession.prodi})`;
+        document.getElementById('uasHiddenScoreBox').classList.remove('hidden');
+        document.getElementById('toeflScoreBox').classList.add('hidden');
+        document.getElementById('backupSyncContainer').classList.remove('hidden');
+
+        const record = {
+          receiptId,
+          timestamp: Date.now(),
+          submittedAt,
+          nim: cbtSession.nim,
+          nama: cbtSession.nama,
+          prodi: cbtSession.prodi,
+          semester: cbtSession.semester,
+          kelas: cbtSession.kelas,
+          correctCount,
+          totalQuestions: total,
+          score: finalScore,
+          details: answerDetails
+        };
+
+        cbtSession.lastSubmissionRecord = record;
+
+        // Simpan ke local & sinkronkan ke Cloud Firestore lintas HP Admin
+        allSubmissions.unshift(record);
+        saveLocalBackup();
+        updateAdminBadges();
+
+        const syncStatusEl = document.getElementById('syncDeliveryStatus');
+        if (typeof window.__fbAddSubmission === 'function' && window.__fbReady) {
+          syncStatusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i> Mengirim otomatis ke Rekap Nilai HP Admin...';
+          const ok = await window.__fbAddSubmission(record);
+          if (ok) {
+            syncStatusEl.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i> Berhasil tersinkronisasi real-time ke Rekap Nilai Admin!';
+          } else {
+            syncStatusEl.innerHTML = '<i class="fa-solid fa-database mr-1"></i> Tersimpan lokal. Gunakan tombol WA / Kode Sync di bawah jika offline.';
+          }
+        } else {
+          syncStatusEl.innerHTML = '<i class="fa-solid fa-check-circle mr-1"></i> Tersimpan di sistem. Gunakan tombol Kode Sync / WA di bawah untuk kirim ke HP Admin.';
+        }
+      } else {
+        // Mode Simulasi TOEFL Latihan
+        const itpScore = Math.round(310 + ((correctCount / total) * 367));
+        document.getElementById('resStatusBadge').innerText = 'HASIL SIMULASI TOEFL ITP';
+        document.getElementById('resClassSem').innerText = 'Simulasi Latihan TOEFL';
+        document.getElementById('uasHiddenScoreBox').classList.add('hidden');
+        document.getElementById('toeflScoreBox').classList.remove('hidden');
+        document.getElementById('backupSyncContainer').classList.add('hidden');
+        document.getElementById('resScoreValue').innerText = itpScore;
+        document.getElementById('resScoreNote').innerText = `Akurasi: ${correctCount} dari ${total} soal benar`;
+      }
+
+      document.getElementById('resultModal').classList.remove('hidden');
+    }
+
+    function closeResultModal() {
+      document.getElementById('resultModal').classList.add('hidden');
+    }
+
+    function buildCompactSyncCode(rec) {
+      const compact = {
+        r: rec.receiptId,
+        t: rec.timestamp,
+        d: rec.submittedAt,
+        n: rec.nim,
+        m: rec.nama,
+        p: rec.prodi,
+        s: rec.semester,
+        k: rec.kelas,
+        c: rec.correctCount,
+        q: rec.totalQuestions,
+        v: rec.score
+      };
+      return 'UIM-SYNC:' + btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
+    }
+
+    function copySyncPayload() {
+      if (!cbtSession.lastSubmissionRecord) return;
+      const code = buildCompactSyncCode(cbtSession.lastSubmissionRecord);
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Kode Sync Disalin', 'Kode sinkronisasi nilai siap ditempel/dikirim ke Admin.', 'success');
+    }
+
+    function sendViaWhatsApp() {
+      if (!cbtSession.lastSubmissionRecord) return;
+      const rec = cbtSession.lastSubmissionRecord;
+      const syncCode = buildCompactSyncCode(rec);
+      const msg = `Assalamualaikum Ibu Sitti Mukamilah, M.Pd.\nSaya telah menyelesaikan UAS Bahasa Inggris UIM:\n• Nama: ${rec.nama}\n• NIM: ${rec.nim}\n• Prodi: ${rec.prodi}\n• Semester/Kelas: ${rec.semester.toUpperCase()} / Kelas ${rec.kelas}\n• Receipt: ${rec.receiptId}\n\nKode Sync Rekap Admin:\n${syncCode}`;
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+
+    // ------------------------------------------
+    // 9. ADMIN PANEL (PIN: 123456) & REKAP NILAI LINTAS HP
+    // ------------------------------------------
+    const ADMIN_PIN = '123456';
+
+    function openAdminGate() {
+      document.getElementById('adminPinInput').value = '';
+      document.getElementById('adminGateModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('adminPinInput').focus(), 100);
+    }
+
+    function closeAdminGate() {
+      document.getElementById('adminGateModal').classList.add('hidden');
+    }
+
+    function verifyAdminPin() {
+      const pin = document.getElementById('adminPinInput').value.trim();
+      if (pin === ADMIN_PIN) {
+        closeAdminGate();
+        document.getElementById('adminDashboardModal').classList.remove('hidden');
+        switchAdminTab('rekap');
+        renderAdminTable();
+        renderAdminAnswerKey();
+        showToast('Login Admin Berhasil', 'Selamat datang, Sitti Mukamilah, M.Pd.', 'success');
+      } else {
+        showToast('PIN Salah', 'Masukkan PIN Admin yang valid (Default: 123456).', 'error');
+      }
+    }
+
+    function closeAdminDashboard() {
+      document.getElementById('adminDashboardModal').classList.add('hidden');
+    }
+
+    function switchAdminTab(tab) {
+      ['rekap', 'pembahasan', 'tambahsoal', 'importsync'].forEach(t => {
+        document.getElementById(`adm-panel-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`adm-tab-${t}`);
+        if (t === tab) {
+          btn.className = 'adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold bg-slate-900 text-amber-400';
+        } else {
+          btn.className = 'adm-tab-btn px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100';
+        }
+      });
+      if (tab === 'pembahasan') renderAdminAnswerKey();
+    }
+
+    function getFilteredSubmissions() {
+      const q = document.getElementById('admSearch').value.toLowerCase().trim();
+      const sem = document.getElementById('admFilterSem').value;
+      const kelas = document.getElementById('admFilterKelas').value;
+      const prodi = document.getElementById('admFilterProdi').value;
+
+      return allSubmissions.filter(item => {
+        const matchQ = !q || (item.nama && item.nama.toLowerCase().includes(q)) || (item.nim && item.nim.toLowerCase().includes(q));
+        const matchSem = sem === 'all' || item.semester === sem;
+        const matchKelas = kelas === 'all' || item.kelas === kelas;
+        const matchProdi = prodi === 'all' || item.prodi === prodi;
+        return matchQ && matchSem && matchKelas && matchProdi;
+      });
+    }
+
+    function renderAdminTable() {
+      const list = getFilteredSubmissions();
+      const tbody = document.getElementById('adminRekapTableBody');
+      const emptyMsg = document.getElementById('adminEmptyTableMsg');
+      tbody.innerHTML = '';
+
+      if (list.length === 0) {
+        emptyMsg.classList.remove('hidden');
+        return;
+      }
+      emptyMsg.classList.add('hidden');
+
+      list.forEach((item, idx) => {
+        const gradeBadge = item.score >= 80
+          ? 'bg-emerald-100 text-emerald-900'
+          : item.score >= 65
+            ? 'bg-amber-100 text-amber-900'
+            : 'bg-red-100 text-red-900';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50';
+        tr.innerHTML = `
+          <td class="py-3 px-4 font-semibold text-slate-500">${idx + 1}</td>
+          <td class="py-3 px-4">
+            <span class="font-mono text-[11px] font-bold text-slate-700 block">${item.receiptId}</span>
+            <span class="text-[10px] text-slate-400">${item.submittedAt || '-'}</span>
+          </td>
+          <td class="py-3 px-4 font-mono font-bold text-slate-800">${item.nim}</td>
+          <td class="py-3 px-4 font-bold text-slate-900">${item.nama}</td>
+          <td class="py-3 px-4 text-slate-600">${item.prodi}</td>
+          <td class="py-3 px-4">
+            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold text-[11px]">
+              ${item.semester.toUpperCase()} • Kelas ${item.kelas}
+            </span>
+          </td>
+          <td class="py-3 px-4 text-center font-semibold text-slate-700">${item.correctCount} / ${item.totalQuestions}</td>
+          <td class="py-3 px-4 text-center">
+            <span class="px-3 py-1 rounded-lg ${gradeBadge} font-extrabold text-sm">
+              ${item.score}
+            </span>
+          </td>
+          <td class="py-3 px-4 text-center">
+            <div class="inline-flex items-center gap-1.5">
+              <button onclick="viewStudentDetail('${item.receiptId}')" title="Lihat Detail Jawaban" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-emerald-800 text-white text-[11px] font-semibold">
+                Detail
+              </button>
+              <button onclick="deleteSubmissionRecord('${item.receiptId}', '${item._docId || ''}')" title="Hapus Data" class="px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[11px]">
+                <i class="fa-solid fa-trash-can"></i>
+              </button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    function resetAdminFilters() {
+      document.getElementById('admSearch').value = '';
+      document.getElementById('admFilterSem').value = 'all';
+      document.getElementById('admFilterKelas').value = 'all';
+      document.getElementById('admFilterProdi').value = 'all';
+      renderAdminTable();
+    }
+
+    function viewStudentDetail(receiptId) {
+      const rec = allSubmissions.find(s => s.receiptId === receiptId);
+      if (!rec) return;
+
+      document.getElementById('detailStudentName').innerText = `${rec.nama} (${rec.nim}) — Nilai: ${rec.score}`;
+      document.getElementById('detailStudentMeta').innerText = `${rec.prodi} • Semester ${rec.semester.toUpperCase()} • Kelas ${rec.kelas} • Benar ${rec.correctCount}/${rec.totalQuestions}`;
+
+      const body = document.getElementById('detailStudentAnswersBody');
+      body.innerHTML = '';
+
+      if (!rec.details || rec.details.length === 0) {
+        body.innerHTML = '<p class="text-slate-500">Data ini di-import melalui kode ringkasan offline (skor total tersedia di tabel rekap).</p>';
+      } else {
+        rec.details.forEach((d, i) => {
+          const card = document.createElement('div');
+          card.className = `p-3.5 rounded-xl border ${d.isCorrect ? 'bg-emerald-50/60 border-emerald-200' : 'bg-red-50/60 border-red-200'}`;
+          card.innerHTML = `
+            <p class="font-bold text-slate-900 mb-1">${i + 1}. ${d.question}</p>
+            <p class="${d.isCorrect ? 'text-emerald-800' : 'text-red-700'} font-semibold">
+              Jawaban Mahasiswa: ${d.chosenText} ${d.isCorrect ? '✓' : '✗'}
+            </p>
+            ${!d.isCorrect ? `<p class="text-emerald-800 font-semibold mt-0.5">Kunci Jawaban Benar: ${d.correctText}</p>` : ''}
+            ${d.explanation ? `<p class="text-slate-600 mt-1 italic">Pembahasan: ${d.explanation}</p>` : ''}
+          `;
+          body.appendChild(card);
+        });
+      }
+
+      document.getElementById('adminStudentDetailModal').classList.remove('hidden');
+    }
+
+    async function deleteSubmissionRecord(receiptId, docId) {
+      allSubmissions = allSubmissions.filter(s => s.receiptId !== receiptId);
+      saveLocalBackup();
+      updateAdminBadges();
+      renderAdminTable();
+      if (docId && typeof window.__fbDeleteSubmission === 'function') {
+        await window.__fbDeleteSubmission(docId);
+      }
+      showToast('Data Dihapus', 'Baris nilai mahasiswa berhasil dihapus dari rekap.', 'info');
+    }
+
+    function exportRekapCsv() {
+      const list = getFilteredSubmissions();
+      if (list.length === 0) {
+        showToast('Data Kosong', 'Tidak ada data nilai untuk diekspor.', 'warning');
+        return;
+      }
+
+      const headers = ['No', 'Receipt ID', 'Waktu Selesai', 'NIM', 'Nama Mahasiswa', 'Program Studi', 'Semester', 'Kelas', 'Jawaban Benar', 'Total Soal', 'Nilai Akhir'];
+      const rows = list.map((item, idx) => [
+        idx + 1,
+        `"${item.receiptId}"`,
+        `"${item.submittedAt || ''}"`,
+        `"${item.nim}"`,
+        `"${item.nama}"`,
+        `"${item.prodi}"`,
+        `"${item.semester.toUpperCase()}"`,
+        `"Kelas ${item.kelas}"`,
+        item.correctCount,
+        item.totalQuestions,
+        item.score
+      ]);
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `Rekap_Nilai_UAS_Sitti_Mukamilah_UIM_${new Date().toISOString().slice(0,10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      showToast('Export Berhasil', 'File CSV Rekap Nilai siap dibuka di Microsoft Excel.', 'success');
+    }
+
+    function renderAdminAnswerKey() {
+      const sem = document.getElementById('admKeySem').value;
+      const kelas = document.getElementById('admKeyKelas').value;
+      const questions = getQuestionsForClass(sem, kelas);
+      const container = document.getElementById('adminAnswerKeyList');
+      container.innerHTML = '';
+
+      questions.forEach((q, idx) => {
+        const div = document.createElement('div');
+        div.className = 'bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 text-xs space-y-2';
+        div.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="px-2.5 py-0.5 rounded bg-slate-900 text-amber-400 font-bold">Soal #${idx + 1} • Kelas ${kelas} (${sem.toUpperCase()})</span>
+          </div>
+          ${q.context ? `<div class="p-2.5 rounded-lg bg-slate-50 text-slate-600">${q.context}</div>` : ''}
+          <p class="font-bold text-slate-900 text-sm">${q.question}</p>
+          <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+            <p class="font-bold"><i class="fa-solid fa-key text-emerald-700 mr-1"></i> Kunci Jawaban: ${q.options[q.answer]}</p>
+            <p class="text-slate-700 mt-1"><strong>Pembahasan:</strong> ${q.explanation || '-'}</p>
+          </div>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    async function handleAddCustomQuestion(event) {
+      event.preventDefault();
+      const sem = document.getElementById('newQSem').value;
+      const kelas = document.getElementById('newQKelas').value;
+      const context = document.getElementById('newQContext').value.trim();
+      const question = document.getElementById('newQText').value.trim();
+      const optCorrect = document.getElementById('newQOptCorrect').value.trim();
+      const opt2 = document.getElementById('newQOpt2').value.trim();
+      const opt3 = document.getElementById('newQOpt3').value.trim();
+      const opt4 = document.getElementById('newQOpt4').value.trim();
+      const explanation = document.getElementById('newQExplanation').value.trim();
+
+      const newQ = {
+        id: 'custom-' + Date.now(),
+        semester: sem,
+        kelas: kelas,
+        context: context ? `<strong>Context:</strong><br/>${context}` : '',
+        question,
+        options: [optCorrect, opt2, opt3, opt4],
+        answer: 0,
+        explanation
+      };
+
+      customAddedQuestions.push(newQ);
+      saveLocalBackup();
+      renderUasClassCards();
+
+      if (typeof window.__fbSaveCustomQuestion === 'function' && window.__fbReady) {
+        await window.__fbSaveCustomQuestion(newQ);
+      }
+
+      event.target.reset();
+      showToast('Soal Ditambahkan', `Soal baru berhasil ditambahkan ke Kelas ${kelas} (${sem.toUpperCase()}).`, 'success');
+      switchAdminTab('pembahasan');
+      document.getElementById('admKeySem').value = sem;
+      document.getElementById('admKeyKelas').value = kelas;
+      renderAdminAnswerKey();
+    }
+
+    async function processImportSyncCode() {
+      const raw = document.getElementById('importSyncInput').value.trim();
+      if (!raw.includes('UIM-SYNC:')) {
+        showToast('Format Tidak Valid', 'Pastikan kode diawali dengan UIM-SYNC:...', 'error');
+        return;
+      }
+
+      try {
+        const b64 = raw.split('UIM-SYNC:')[1].trim().split(/\s+/)[0];
+        const parsed = JSON.parse(decodeURIComponent(escape(atob(b64))));
+        const record = {
+          receiptId: parsed.r,
+          timestamp: parsed.t || Date.now(),
+          submittedAt: parsed.d || new Date().toLocaleString('id-ID'),
+          nim: parsed.n,
+          nama: parsed.m,
+          prodi: parsed.p,
+          semester: parsed.s,
+          kelas: parsed.k,
+          correctCount: parsed.c,
+          totalQuestions: parsed.q,
+          score: parsed.v,
+          details: []
+        };
+
+        if (!allSubmissions.some(s => s.receiptId === record.receiptId)) {
+          allSubmissions.unshift(record);
+          saveLocalBackup();
+          updateAdminBadges();
+          if (typeof window.__fbAddSubmission === 'function' && window.__fbReady) {
+            await window.__fbAddSubmission(record);
+          }
+        }
+
+        document.getElementById('importSyncInput').value = '';
+        switchAdminTab('rekap');
+        renderAdminTable();
+        showToast('Import Berhasil', `Nilai ${record.nama} (${record.nim}) berhasil masuk ke Rekap Nilai.`, 'success');
+      } catch (err) {
+        showToast('Gagal Membaca Kode', 'Kode sinkronisasi rusak atau tidak lengkap.', 'error');
+      }
+    }
+
+    // ------------------------------------------
+    // 10. PROFILE TABS & CONTACT FORM
+    // ------------------------------------------
+    function switchProfileTab(tabName) {
+      document.querySelectorAll('.profile-tab-content').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-content-${tabName}`).classList.remove('hidden');
+
+      document.querySelectorAll('.profile-tab-btn').forEach(btn => {
+        btn.classList.remove('bg-amber-400', 'text-slate-950', 'shadow');
+        btn.classList.add('text-emerald-100', 'hover:text-white');
+      });
+
+      const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+      activeBtn.classList.add('bg-amber-400', 'text-slate-950', 'shadow');
+      activeBtn.classList.remove('text-emerald-100', 'hover:text-white');
+    }
+
+    function submitContactForm(event) {
+      event.preventDefault();
+      const nama = document.getElementById('cNama').value.trim();
+      const nim = document.getElementById('cNim').value.trim();
+      const prodi = document.getElementById('cProdi').value;
+      const topik = document.getElementById('cTopik').value;
+      const pesan = document.getElementById('cPesan').value.trim();
+
+      const sentBox = document.getElementById('sentMessagesBox');
+      const sentList = document.getElementById('sentMessagesList');
+      sentBox.classList.remove('hidden');
+
+      const logItem = document.createElement('div');
+      logItem.className = 'p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs space-y-1';
+      logItem.innerHTML = `
+        <div class="flex items-center justify-between font-bold text-emerald-950">
+          <span>${nama} (${nim}) • ${prodi}</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-200/70 text-emerald-900 text-[10px]">${topik}</span>
+        </div>
+        <p class="text-slate-700">${pesan}</p>
+      `;
+      sentList.prepend(logItem);
+      document.getElementById('contactForm').reset();
+      showToast('Pesan Terkirim', `Terima kasih ${nama}, pesan Anda kepada Sitti Mukamilah, M.Pd. telah dicatat.`, 'success');
+    }
+
+    // Initialize App on Load
+    loadLocalData();
+    renderUasClassCards();
+  </script>
+</body>
+</html>
